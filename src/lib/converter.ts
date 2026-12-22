@@ -5,6 +5,7 @@ import {
   Document,
   HeadingLevel,
   ImageRun,
+  IRunOptions,
   Packer,
   Paragraph,
   ShadingType,
@@ -308,11 +309,13 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   }
 }
 
+type InlineOptions = Pick<IRunOptions, 'bold' | 'italics' | 'color' | 'size'>;
+
 // Parse inline tokens to TextRun array
 export function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
-  baseOptions: Partial<{ bold: boolean; italics: boolean }> = {}
+  baseOptions: InlineOptions = {}
 ): TextRun[] {
   if (!tokens) return [];
 
@@ -396,15 +399,11 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
       children.push(
         new Paragraph({
-          children: [
-            new TextRun({
-              text: heading.text,
-              bold: true,
-              font: styles.fontFamily,
-              size,
-              color,
-            }),
-          ],
+          children: parseInlineTokens(heading.tokens, styles, {
+            bold: true,
+            size,
+            color,
+          }),
           heading: isH1
             ? HeadingLevel.HEADING_1
             : isH2

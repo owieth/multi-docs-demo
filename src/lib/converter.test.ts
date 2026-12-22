@@ -155,6 +155,21 @@ describe('convertToDocx', () => {
     });
   });
 
+  it('keeps inline formatting in headings', async () => {
+    const [heading] = await renderDocx('# a **b** *c* `d`');
+
+    expect(heading.text).toBe('a b c d');
+    expect(
+      heading.runs.every(
+        run => run.bold && run.size === 56 && run.color === '112233'
+      )
+    ).toBe(true);
+    expect(heading.runs.find(run => run.text === 'c')?.italics).toBe(true);
+    expect(heading.runs.find(run => run.text === 'd')?.font).toBe(
+      'Courier New'
+    );
+  });
+
   it('renders paragraphs in order with inline formatting', async () => {
     const paragraphs = await renderDocx('First **bold**\n\nSecond');
 
