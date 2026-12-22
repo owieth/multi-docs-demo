@@ -1,4 +1,4 @@
-import { FONTS } from '@/lib/constants';
+import { FONTS, HEX_COLOR } from '@/lib/constants';
 import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
 import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
@@ -47,6 +47,16 @@ export async function POST(request: NextRequest) {
     if (!FONTS.includes(styles.fontFamily)) {
       return NextResponse.json(
         { error: 'Font family is not supported' },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !HEX_COLOR.test(styles.primaryColor) ||
+      !HEX_COLOR.test(styles.secondaryColor)
+    ) {
+      return NextResponse.json(
+        { error: 'Colors must be hex values such as #1e3a5f' },
         { status: 400 }
       );
     }
