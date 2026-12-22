@@ -11,7 +11,7 @@ import {
   TextRun,
 } from 'docx';
 import { readFile, unlink, writeFile } from 'fs/promises';
-import { marked, Token, Tokens } from 'marked';
+import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
@@ -266,15 +266,55 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
-// Parse inline tokens to TextRun array
+const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
+
+// Collect embeddable images, keyed by placeholder or data URI
+function collectImages(
+  tokens: TokensList,
+  uploadedImage: ConvertOptions['image']
+): Map<string, Buffer> {
+  const images = new Map<string, Buffer>();
+
+  if (uploadedImage) {
+    images.set(IMAGE_PLACEHOLDER, Buffer.from(uploadedImage.base64, 'base64'));
+  }
+
+  marked.walkTokens(tokens, token => {
+    if (token.type !== 'image') return;
+    const base64 = /^data:image\/[^,]*;base64,(.+)$/i.exec(token.href)?.[1];
+    if (base64) images.set(token.href, Buffer.from(base64, 'base64'));
+  });
+
+  return images;
+}
+
+function createImageRun(data: Buffer): ImageRun {
+  return new ImageRun({
+    data,
+    transformation: { width: 400, height: 300 },
+    type: 'png',
+  });
+}
+
+function isImageOnly(
+  tokens: Token[] | undefined,
+  images: Map<string, Buffer>
+): boolean {
+  if (tokens?.length !== 1) return false;
+  const [token] = tokens;
+  return images.has(token.type === 'image' ? token.href : token.raw);
+}
+
+// Parse inline tokens to text and image runs
 function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
+  images: Map<string, Buffer>,
   baseOptions: InlineOptions = {}
-): TextRun[] {
+): (TextRun | ImageRun)[] {
   if (!tokens) return [];
 
-  const runs: TextRun[] = [];
+  const runs: (TextRun | ImageRun)[] = [];
 
   const pushText = (text: string) => {
     if (!text) return;
@@ -289,27 +329,44 @@ function parseInlineTokens(
   };
 
   for (const token of tokens) {
-    if (token.type === 'text' || token.type === 'escape') {
+    if (token.type === 'text') {
+      const uploadedImage = images.get(IMAGE_PLACEHOLDER);
+      const parts = uploadedImage
+        ? token.text.split(IMAGE_PLACEHOLDER)
+        : [token.text];
+      parts.forEach((part: string, index: number) => {
+        if (index > 0 && uploadedImage)
+          runs.push(createImageRun(uploadedImage));
+        pushText(part);
+      });
+    } else if (token.type === 'escape') {
       pushText(token.text);
     } else if (token.type === 'br') {
       runs.push(new TextRun({ break: 1 }));
+    } else if (token.type === 'image') {
+      const image = images.get(token.href);
+      if (image) {
+        runs.push(createImageRun(image));
+      } else {
+        pushText(token.text);
+      }
     } else if (token.type === 'del') {
       runs.push(
-        ...parseInlineTokens((token as Tokens.Del).tokens, styles, {
+        ...parseInlineTokens((token as Tokens.Del).tokens, styles, images, {
           ...baseOptions,
           strike: true,
         })
       );
     } else if (token.type === 'strong') {
       runs.push(
-        ...parseInlineTokens((token as Tokens.Strong).tokens, styles, {
+        ...parseInlineTokens((token as Tokens.Strong).tokens, styles, images, {
           ...baseOptions,
           bold: true,
         })
       );
     } else if (token.type === 'em') {
       runs.push(
-        ...parseInlineTokens((token as Tokens.Em).tokens, styles, {
+        ...parseInlineTokens((token as Tokens.Em).tokens, styles, images, {
           ...baseOptions,
           italics: true,
         })
@@ -325,7 +382,12 @@ function parseInlineTokens(
       );
     } else if (token.type === 'link') {
       runs.push(
-        ...parseInlineTokens((token as Tokens.Link).tokens, styles, baseOptions)
+        ...parseInlineTokens(
+          (token as Tokens.Link).tokens,
+          styles,
+          images,
+          baseOptions
+        )
       );
     }
   }
@@ -353,6 +415,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
+  const images = collectImages(tokens, image);
   const children: Paragraph[] = [];
 
   const primaryColor = hexToDocxColor(styles.primaryColor);
@@ -368,7 +431,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
       children.push(
         new Paragraph({
-          children: parseInlineTokens(heading.tokens, styles, {
+          children: parseInlineTokens(heading.tokens, styles, images, {
             bold: true,
             size,
             color,
@@ -384,39 +447,25 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
     } else if (token.type === 'paragraph') {
       const para = token as Tokens.Paragraph;
 
-      // Check for image placeholder
-      if (para.text === '[IMAGE_PLACEHOLDER]' && image) {
-        try {
-          children.push(
-            new Paragraph({
-              children: [
-                new ImageRun({
-                  data: Buffer.from(image.base64, 'base64'),
-                  transformation: { width: 400, height: 300 },
-                  type: 'png',
-                }),
-              ],
-              alignment: AlignmentType.CENTER,
-              spacing: { before: 200, after: 200 },
-            })
-          );
-        } catch {
-          // Skip image if it fails
-        }
-      } else {
-        children.push(
-          new Paragraph({
-            children: parseInlineTokens(para.tokens, styles),
-            spacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
-          })
-        );
-      }
+      const imageOnly = isImageOnly(para.tokens, images);
+
+      children.push(
+        new Paragraph({
+          children: parseInlineTokens(para.tokens, styles, images),
+          ...(imageOnly
+            ? {
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 200, after: 200 },
+              }
+            : { spacing: { after: 120, line: 360 } }), // 6pt after, 1.5 line height (240 * 1.5)
+        })
+      );
     } else if (token.type === 'list') {
       const list = token as Tokens.List;
       for (const item of list.items) {
         children.push(
           new Paragraph({
-            children: parseInlineTokens(item.tokens, styles),
+            children: parseInlineTokens(item.tokens, styles, images),
             bullet: { level: 0 },
             spacing: { after: 60, line: 360 },
           })
