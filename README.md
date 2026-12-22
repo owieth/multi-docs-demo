@@ -124,7 +124,7 @@ sequenceDiagram
    - Lists with bullets
    - Code blocks with monospace font and shading
    - Blockquotes with italic styling
-   - Images with base64 data
+   - Images at their own proportions, scaled down to fit the page; formats Word cannot embed are converted to PNG
 3. **Pack to Buffer** - Uses `Packer.toBuffer()` to generate the DOCX binary
 
 ## Tech Stack
