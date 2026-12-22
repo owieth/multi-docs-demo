@@ -1,5 +1,4 @@
 import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
-import dynamic from 'next/dynamic';
 import {
   useEffect,
   useEffectEvent,
@@ -13,14 +12,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DocIcon } from './icons/DocIcon';
 import { PDFIcon } from './icons/PDFIcon';
 import { Spinner } from './icons/Spinner';
-
-const MarkdownPreview = dynamic(
-  () => import('./MarkdownPreview').then(module => module.MarkdownPreview),
-  {
-    ssr: false,
-    loading: () => <p className="text-sm text-zinc-600">Loading preview…</p>,
-  }
-);
+import { PreviewPane } from './PreviewPane';
 
 const REPLACE_ACTIONS = {
   clear: {
@@ -228,11 +220,7 @@ export function MarkdownEditor({
             tabIndex={0}
             className="h-[60dvh] overflow-auto rounded-b-lg p-4 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-hidden focus-visible:ring-inset md:h-0 md:min-h-full md:border-l md:border-zinc-200"
           >
-            <MarkdownPreview
-              markdown={markdown}
-              styles={styles}
-              image={image}
-            />
+            <PreviewPane markdown={markdown} styles={styles} image={image} />
           </section>
         )}
       </div>

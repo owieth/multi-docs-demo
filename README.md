@@ -200,6 +200,8 @@ multi-docs-demo/
 │   │   ├── DocumentConverter.tsx # Client state and export request
 │   │   ├── MarkdownEditor.tsx    # Textarea, export, clear and reset
 │   │   ├── ConfirmDialog.tsx     # Dialog for destructive actions
+│   │   ├── PreviewPane.tsx       # Loads the preview, handles failures
+│   │   ├── PreviewErrorBoundary.tsx # Message when the preview fails
 │   │   ├── MarkdownPreview.tsx   # Rendered markdown with the styles
 │   │   ├── StyleControls.tsx     # Font select and color pickers
 │   │   ├── ColorField.tsx        # Color picker and hex input
