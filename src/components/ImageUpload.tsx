@@ -5,7 +5,8 @@ import { UploadIcon } from './icons/UploadIcon';
 
 // Formats that both the PDF and the DOCX export can show
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/gif'];
-const MAX_SIZE_MB = 5;
+// Base64 adds a third, and the API accepts requests of up to 5 MB
+const MAX_SIZE_MB = 3.5;
 
 function validateImage(file: File): string | null {
   if (!ACCEPTED_TYPES.includes(file.type)) {
