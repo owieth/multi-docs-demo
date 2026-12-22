@@ -1,8 +1,11 @@
 import { FONTS, HEX_COLOR } from '@/lib/constants';
 import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
 import { isSupportedImage } from '@/lib/image';
+import { BodyTooLargeError, readJsonBody } from '@/lib/request-body';
 import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
+
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 interface RequestBody {
   markdown: string;
@@ -16,7 +19,7 @@ interface RequestBody {
 
 export async function POST(request: NextRequest) {
   try {
-    const body: RequestBody = await request.json();
+    const body = await readJsonBody<RequestBody>(request, MAX_BODY_BYTES);
     const { markdown, format, styles, image } = body;
 
     if (!markdown || typeof markdown !== 'string') {
@@ -92,6 +95,13 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json(
+        { error: 'Request must not be larger than 5 MB' },
+        { status: 413 }
+      );
+    }
+
     console.error('Conversion error:', error);
     return NextResponse.json({ error: 'Conversion failed' }, { status: 500 });
   }
