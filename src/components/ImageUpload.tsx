@@ -1,5 +1,6 @@
 import { UploadedImage } from '@/types';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { UploadIcon } from './icons/UploadIcon';
 
 interface ImageUploadProps {
@@ -9,11 +10,38 @@ interface ImageUploadProps {
 
 export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    // Clear the input so that picking the same file again triggers a change
+    e.target.value = '';
+    if (file) readImage(file);
+  }
 
+  function handleDragOver(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    setIsDragging(true);
+  }
+
+  function handleDragLeave(e: React.DragEvent) {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setIsDragging(false);
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    setIsDragging(false);
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    e.preventDefault();
+    readImage(file);
+  }
+
+  function readImage(file: File) {
+    setError(null);
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
@@ -24,14 +52,16 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
         preview: result,
       });
     };
+    reader.onerror = () => {
+      setError(`Could not read ${file.name}. Try again or pick another image.`);
+    };
     reader.readAsDataURL(file);
   }
 
   function removeImage() {
-    onImageChange(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    // Render the file input again before moving the focus to it
+    flushSync(() => onImageChange(null));
+    fileInputRef.current?.focus();
   }
 
   return (
@@ -60,23 +90,42 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
           </button>
         </div>
       ) : (
-        <div>
+        <div className="relative">
           <input
             ref={fileInputRef}
             type="file"
             accept="image/*"
             onChange={handleImageUpload}
-            className="hidden"
+            className="peer sr-only"
             id="image-upload"
           />
           <label
             htmlFor="image-upload"
-            className="flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-zinc-300 p-6 transition-colors hover:border-zinc-400"
+            onDragEnter={handleDragOver}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed p-6 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2 ${
+              isDragging
+                ? 'border-blue-500 bg-blue-50'
+                : 'border-zinc-300 hover:border-zinc-400'
+            }`}
           >
             <UploadIcon />
-            <span className="mt-2 text-sm text-zinc-600">Click to upload</span>
+            <span className="mt-2 text-center text-sm text-zinc-600">
+              Click to upload or drop an image here
+            </span>
           </label>
         </div>
+      )}
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-3 text-xs text-pretty wrap-anywhere text-red-700"
+        >
+          {error}
+        </p>
       )}
     </div>
   );

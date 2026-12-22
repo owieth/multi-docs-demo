@@ -199,11 +199,13 @@ multi-docs-demo/
 │   │   ├── DocumentConverter.tsx # Client state and export request
 │   │   ├── MarkdownEditor.tsx    # Textarea and export buttons
 │   │   ├── StyleControls.tsx     # Font select and color pickers
+│   │   ├── ColorField.tsx        # Color picker and hex input
 │   │   ├── ImageUpload.tsx       # Image input and preview
 │   │   ├── StylePreview.tsx      # Live style preview
 │   │   └── icons/                # SVG icons
 │   ├── lib/
-│   │   └── converter.ts          # PDF/DOCX conversion logic
+│   │   ├── converter.ts          # PDF/DOCX conversion logic
+│   │   └── exportError.ts        # Message for failed exports
 │   └── types/
 │       └── index.ts              # Shared types
 ├── templates/
