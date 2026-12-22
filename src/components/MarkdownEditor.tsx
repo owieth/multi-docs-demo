@@ -1,5 +1,12 @@
 import { ExportFormat } from '@/types';
-import { useId, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocIcon } from './icons/DocIcon';
 import { PDFIcon } from './icons/PDFIcon';
@@ -19,6 +26,16 @@ const REPLACE_ACTIONS = {
     confirmLabel: 'Replace text',
   },
 };
+
+const subscribeToNothing = () => () => {};
+
+function useModifierKeyLabel() {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl'),
+    () => 'Ctrl'
+  );
+}
 
 type ReplaceAction = keyof typeof REPLACE_ACTIONS;
 
@@ -48,6 +65,29 @@ export function MarkdownEditor({
   const [replaceAction, setReplaceAction] = useState<ReplaceAction>('clear');
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const modifierKey = useModifierKeyLabel();
+
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const isShortcut =
+      event.key === 'Enter' &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.isComposing;
+    if (!isShortcut || confirmOpen) return;
+
+    event.preventDefault();
+    if (loading !== null || event.repeat) return;
+
+    onExport(event.shiftKey ? 'docx' : 'pdf');
+  });
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => handleShortcut(event);
+
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
   function replaceText(action: ReplaceAction) {
     onMarkdownChange(action === 'clear' ? '' : sampleMarkdown);
   }
@@ -76,6 +116,7 @@ export function MarkdownEditor({
           <div className="flex gap-3">
             <button
               onClick={() => onExport('pdf')}
+              aria-keyshortcuts="Control+Enter Meta+Enter"
               disabled={loading !== null}
               className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -84,6 +125,7 @@ export function MarkdownEditor({
             </button>
             <button
               onClick={() => onExport('docx')}
+              aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
               disabled={loading !== null}
               className="inline-flex items-center gap-2 rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -130,6 +172,14 @@ export function MarkdownEditor({
         >
           Reset to sample
         </button>
+        <p className="ml-auto flex flex-wrap gap-x-3 px-2 py-1.5 text-xs text-zinc-600 pointer-coarse:hidden">
+          <span>
+            PDF: <kbd className="font-sans">{modifierKey}+Enter</kbd>
+          </span>
+          <span>
+            DOCX: <kbd className="font-sans">{modifierKey}+Shift+Enter</kbd>
+          </span>
+        </p>
       </div>
 
       <textarea

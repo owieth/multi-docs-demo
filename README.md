@@ -290,6 +290,8 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 5. Click **Export PDF** or **Export DOCX**
 6. The file downloads automatically
 
+Keyboard: `Ctrl+Enter` exports a PDF and `Ctrl+Shift+Enter` a DOCX (`⌘` instead of `Ctrl` on macOS).
+
 ## Limitations
 
 - **Font Rendering**: Some complex fonts may not render identically between PDF and DOCX
