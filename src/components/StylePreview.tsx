@@ -40,6 +40,37 @@ export function StylePreview({ styles }: StylePreviewProps) {
         >
           Body text example
         </p>
+        <ul
+          className="list-disc pl-5"
+          style={{
+            fontFamily: `'${styles.fontFamily}', sans-serif`,
+            fontSize: '12px',
+            color: '#1a1a1a',
+          }}
+        >
+          <li>List item</li>
+        </ul>
+        <pre
+          className="overflow-x-auto rounded-md p-3 font-mono"
+          style={{
+            fontSize: '11px',
+            color: '#1a1a1a',
+            backgroundColor: '#f4f4f5',
+          }}
+        >
+          <code>const code = true;</code>
+        </pre>
+        <blockquote
+          className="pl-3 italic"
+          style={{
+            fontFamily: `'${styles.fontFamily}', sans-serif`,
+            fontSize: '12px',
+            color: '#4a4a4a',
+            borderLeft: `4px solid ${styles.secondaryColor}`,
+          }}
+        >
+          Blockquote
+        </blockquote>
       </div>
     </div>
   );
