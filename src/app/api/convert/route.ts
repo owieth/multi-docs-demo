@@ -7,6 +7,8 @@ import {
 } from '@/lib/converter';
 import { NextRequest, NextResponse } from 'next/server';
 
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 interface RequestBody {
   markdown: string;
   format: 'pdf' | 'docx';
@@ -51,6 +53,16 @@ export async function POST(request: NextRequest) {
     if (!FONTS.includes(styles.fontFamily)) {
       return NextResponse.json(
         { error: 'Font family is not supported' },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !HEX_COLOR.test(styles.primaryColor) ||
+      !HEX_COLOR.test(styles.secondaryColor)
+    ) {
+      return NextResponse.json(
+        { error: 'Colors must be hex values such as #1e3a5f' },
         { status: 400 }
       );
     }
