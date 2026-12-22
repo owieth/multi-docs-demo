@@ -267,6 +267,8 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
+type ImageMap = Map<string, EmbeddedImage | null>;
+
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
 
@@ -318,7 +320,7 @@ async function loadImage(source: Buffer): Promise<EmbeddedImage> {
 async function loadImages(
   tokens: TokensList,
   uploadedImage: ConvertOptions['image']
-): Promise<Map<string, EmbeddedImage | null>> {
+): Promise<ImageMap> {
   const sources = new Map<string, string>();
 
   if (uploadedImage) sources.set(IMAGE_PLACEHOLDER, uploadedImage.base64);
@@ -329,7 +331,7 @@ async function loadImages(
     if (base64) sources.set(token.href, base64);
   });
 
-  const images = new Map<string, EmbeddedImage | null>();
+  const images: ImageMap = new Map();
   for (const [key, base64] of sources) {
     try {
       images.set(key, await loadImage(Buffer.from(base64, 'base64')));
@@ -350,10 +352,7 @@ function createImageRun({
   return new ImageRun({ data, type, transformation: { width, height } });
 }
 
-function isImageOnly(
-  tokens: Token[] | undefined,
-  images: Map<string, EmbeddedImage | null>
-): boolean {
+function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
   if (tokens?.length !== 1) return false;
   const [token] = tokens;
   return images.has(token.type === 'image' ? token.href : token.raw);
@@ -363,7 +362,7 @@ function isImageOnly(
 function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
-  images: Map<string, EmbeddedImage | null>,
+  images: ImageMap,
   baseOptions: InlineOptions = {}
 ): (TextRun | ImageRun)[] {
   if (!tokens) return [];
