@@ -266,14 +266,16 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
+type ImageMap = Map<string, Buffer>;
+
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 
 // Collect embeddable images, keyed by placeholder or data URI
 function collectImages(
   tokens: TokensList,
   uploadedImage: ConvertOptions['image']
-): Map<string, Buffer> {
-  const images = new Map<string, Buffer>();
+): ImageMap {
+  const images: ImageMap = new Map();
 
   if (uploadedImage) {
     images.set(IMAGE_PLACEHOLDER, Buffer.from(uploadedImage.base64, 'base64'));
@@ -296,10 +298,7 @@ function createImageRun(data: Buffer): ImageRun {
   });
 }
 
-function isImageOnly(
-  tokens: Token[] | undefined,
-  images: Map<string, Buffer>
-): boolean {
+function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
   if (tokens?.length !== 1) return false;
   const [token] = tokens;
   return images.has(token.type === 'image' ? token.href : token.raw);
@@ -309,7 +308,7 @@ function isImageOnly(
 function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
-  images: Map<string, Buffer>,
+  images: ImageMap,
   baseOptions: InlineOptions = {}
 ): (TextRun | ImageRun)[] {
   if (!tokens) return [];
