@@ -49,6 +49,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
   const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN);
   const [loading, setLoading] = useState<ExportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exported, setExported] = useState<ExportFormat | null>(null);
   const [styles, setStyles] = useState<StyleConfig>({
     fontFamily: 'Inter',
     primaryColor: '#1e3a5f',
@@ -59,6 +60,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
   async function handleExport(format: ExportFormat) {
     setLoading(format);
     setError(null);
+    setExported(null);
 
     try {
       const response = await fetch('/api/convert', {
@@ -88,6 +90,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      setExported(format);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed');
     } finally {
@@ -103,6 +106,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
           onMarkdownChange={setMarkdown}
           loading={loading}
           error={error}
+          exported={exported}
           onExport={handleExport}
         />
 
