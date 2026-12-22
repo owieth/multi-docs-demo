@@ -20,6 +20,9 @@ const styles: StyleConfig = {
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"></svg>';
+
 const image: ConvertOptions['image'] = {
   base64: PNG_BASE64,
   mimeType: 'image/png',
@@ -252,6 +255,22 @@ describe('DOCX images', () => {
       width: 10,
       height: 20,
     });
+  });
+
+  it.each([
+    { name: 'SVG', source: async () => Buffer.from(SVG) },
+    {
+      name: 'oversized',
+      source: () => solidImage(5001, 5000).png().toBuffer(),
+    },
+  ])('does not embed $name images declared as PNG', async ({ source }) => {
+    const base64 = (await source()).toString('base64');
+    const paragraphs = await renderDocx(
+      `[IMAGE_PLACEHOLDER]\n\n![x](data:image/png;base64,${base64})`,
+      { image: { base64, mimeType: 'image/png' } }
+    );
+
+    expect(paragraphs.map(p => p.hasImage)).toEqual([false, false]);
   });
 });
 

@@ -332,6 +332,9 @@ const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 const MAX_IMAGE_WIDTH = 600;
 const MAX_IMAGE_HEIGHT = 900;
 
+// Decoding needs memory for every pixel, however small the file is
+const MAX_INPUT_PIXELS = 25_000_000;
+
 interface EmbeddedImage {
   data: Buffer;
   type: 'jpg' | 'png' | 'gif';
@@ -346,11 +349,11 @@ const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
 };
 
 async function loadImage(source: Buffer): Promise<EmbeddedImage> {
-  const {
-    format,
-    orientation = 1,
-    autoOrient,
-  } = await sharp(source).metadata();
+  const image = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS });
+  const { format, orientation = 1, autoOrient } = await image.metadata();
+  // Rendering an SVG can take minutes, so stop before anything is drawn
+  if (format === 'svg') throw new Error('SVG images are not supported');
+
   const { width, height } = autoOrient;
   const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
   const size = {
@@ -362,7 +365,7 @@ async function loadImage(source: Buffer): Promise<EmbeddedImage> {
   if (type && orientation === 1) return { data: source, type, ...size };
 
   // DOCX cannot hold formats such as WebP, and viewers may ignore EXIF rotation
-  const upright = sharp(source).autoOrient();
+  const upright = image.autoOrient();
   return format === 'jpeg'
     ? {
         data: await upright.jpeg({ quality: 90 }).toBuffer(),
