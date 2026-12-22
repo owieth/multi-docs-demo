@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
 
     if (image && !isSupportedImage(image)) {
       return NextResponse.json(
-        { error: 'Image must be a valid PNG, JPEG, GIF or WebP file' },
+        { error: 'Image must be a valid PNG, JPEG or GIF file' },
         { status: 400 }
       );
     }

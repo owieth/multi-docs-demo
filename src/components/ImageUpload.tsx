@@ -1,15 +1,14 @@
+import { ACCEPTED_IMAGE_TYPES } from '@/lib/constants';
 import { UploadedImage } from '@/types';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { UploadIcon } from './icons/UploadIcon';
 
-// Formats that both the PDF and the DOCX export can show
-const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/gif'];
 // Base64 adds a third, and the API accepts requests of up to 5 MB
 const MAX_SIZE_MB = 3.5;
 
 function validateImage(file: File): string | null {
-  if (!ACCEPTED_TYPES.includes(file.type)) {
+  if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
     return `${file.name} is not a PNG, JPEG or GIF image.`;
   }
   if (file.size > MAX_SIZE_MB * 1024 * 1024) {
@@ -127,7 +126,7 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
           <input
             ref={fileInputRef}
             type="file"
-            accept={ACCEPTED_TYPES.join(',')}
+            accept={ACCEPTED_IMAGE_TYPES.join(',')}
             onChange={handleImageUpload}
             className="peer sr-only"
             id="image-upload"
