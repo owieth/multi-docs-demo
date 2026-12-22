@@ -52,7 +52,7 @@ export interface ConvertOptions {
 }
 
 // Convert hex color to docx format (without #)
-function hexToDocxColor(hex: string): string {
+export function hexToDocxColor(hex: string): string {
   return hex.replace('#', '');
 }
 
@@ -318,7 +318,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
 }
 
 // Parse inline tokens to TextRun array
-function parseInlineTokens(
+export function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
   baseOptions: Partial<{ bold: boolean; italics: boolean }> = {}
