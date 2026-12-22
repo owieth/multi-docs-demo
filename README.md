@@ -122,6 +122,7 @@ sequenceDiagram
    - Paragraphs with font family and size
    - Headings with custom colors (primary/secondary)
    - Bulleted, numbered and task lists, including nested levels
+   - Tables with column alignment, and horizontal rules
    - Code blocks with monospace font and shading
    - Blockquotes with italic styling
    - Images with base64 data
@@ -283,7 +284,7 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 ## Limitations
 
 - **Font Rendering**: Some complex fonts may not render identically between PDF and DOCX
-- **Tables**: Basic table support in DOCX; complex tables may need adjustment
+- **Tables**: Columns share the page width equally in DOCX
 - **Code Highlighting**: Syntax highlighting not included (monospace only)
 - **Page Breaks**: No explicit page break control
 - **Headers/Footers**: Not implemented in this POC

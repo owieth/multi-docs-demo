@@ -12,7 +12,11 @@ import {
   Packer,
   Paragraph,
   ShadingType,
+  Table,
+  TableCell,
+  TableRow,
   TextRun,
+  WidthType,
 } from 'docx';
 import { readFile, unlink, writeFile } from 'fs/promises';
 import { marked, Token, Tokens, TokensList } from 'marked';
@@ -412,12 +416,18 @@ interface BlockContext {
 }
 
 const RULE_BORDER = { style: BorderStyle.SINGLE, size: 6, color: 'dddddd' }; // 0.75pt
+const PAGE_MARGIN = 1440; // 1 inch = 1440 twips
+const CONTENT_WIDTH = 11906 - 2 * PAGE_MARGIN; // A4, the docx default
+const MIN_TABLE_WIDTH = 1440;
 const QUOTE_INDENT = 480;
 const LIST_INDENT = 720;
 const LIST_MARKER_WIDTH = 360;
 const MAX_LIST_LEVEL = 8; // Word supports levels 0 to 8
 
-function renderList(list: Tokens.List, context: BlockContext): Paragraph[] {
+function renderList(
+  list: Tokens.List,
+  context: BlockContext
+): (Paragraph | Table)[] {
   const { styles, images, numbering, listLevel, textOptions } = context;
   const level = Math.min(listLevel, MAX_LIST_LEVEL);
   const indent =
@@ -467,10 +477,65 @@ function renderList(list: Tokens.List, context: BlockContext): Paragraph[] {
   });
 }
 
-function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
+function renderTable(table: Tokens.Table, context: BlockContext): Table {
+  const { styles, images, textOptions } = context;
+  const width = Math.max(CONTENT_WIDTH - context.indent, MIN_TABLE_WIDTH);
+  const columnWidth = Math.floor(width / table.header.length);
+
+  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) =>
+    new TableRow({
+      tableHeader: isHeader,
+      cantSplit: true,
+      children: cells.map(
+        cell =>
+          new TableCell({
+            width: { size: columnWidth, type: WidthType.DXA },
+            shading: isHeader
+              ? { type: ShadingType.CLEAR, fill: 'f4f4f5' }
+              : undefined,
+            children: [
+              new Paragraph({
+                alignment: cell.align ?? undefined,
+                children: parseInlineTokens(cell.tokens, styles, images, {
+                  ...textOptions,
+                  ...(isHeader && {
+                    bold: true,
+                    color: hexToDocxColor(styles.primaryColor),
+                  }),
+                }),
+              }),
+            ],
+          })
+      ),
+    });
+
+  return new Table({
+    width: { size: columnWidth * table.header.length, type: WidthType.DXA },
+    columnWidths: table.header.map(() => columnWidth),
+    indent: { size: context.indent, type: WidthType.DXA },
+    margins: { top: 150, bottom: 150, left: 180, right: 180 },
+    borders: {
+      top: RULE_BORDER,
+      bottom: RULE_BORDER,
+      left: RULE_BORDER,
+      right: RULE_BORDER,
+      insideHorizontal: RULE_BORDER,
+      insideVertical: RULE_BORDER,
+    },
+    rows: [
+      renderRow(table.header, true),
+      ...table.rows.map(row => renderRow(row, false)),
+    ],
+  });
+}
+
+function renderBlocks(
+  tokens: Token[],
+  context: BlockContext
+): (Paragraph | Table)[] {
   const { styles, images, textOptions, paragraphSpacing } = context;
   const indent = context.indent ? { left: context.indent } : undefined;
-  const children: Paragraph[] = [];
+  const children: (Paragraph | Table)[] = [];
 
   const primaryColor = hexToDocxColor(styles.primaryColor);
   const secondaryColor = hexToDocxColor(styles.secondaryColor);
@@ -539,6 +604,11 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
           })
         );
       }
+    } else if (token.type === 'table') {
+      children.push(
+        renderTable(token as Tokens.Table, context),
+        new Paragraph({ spacing: { after: 0 } }) // Word merges adjacent tables
+      );
     } else if (token.type === 'hr') {
       children.push(
         new Paragraph({
@@ -601,10 +671,10 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
         properties: {
           page: {
             margin: {
-              top: 1440, // 1 inch = 1440 twips
-              right: 1440,
-              bottom: 1440,
-              left: 1440,
+              top: PAGE_MARGIN,
+              right: PAGE_MARGIN,
+              bottom: PAGE_MARGIN,
+              left: PAGE_MARGIN,
             },
           },
         },
