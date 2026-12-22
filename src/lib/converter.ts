@@ -401,7 +401,7 @@ function parseInlineTokens(
 
 interface BlockContext {
   styles: StyleConfig;
-  images: Map<string, Buffer>;
+  images: ImageMap;
   numbering: INumberingOptions['config'][number][];
   indent: number; // twips
   listLevel: number;
