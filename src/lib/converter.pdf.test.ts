@@ -93,17 +93,65 @@ describe('convertToPdf', () => {
     expect(runs[0].template).not.toContain('https://');
   });
 
-  it('converts without the font when a font file is unavailable', async () => {
-    vi.mocked(fetch).mockImplementation(async url =>
-      url === FONT_URL
-        ? new Response(null, { status: 404 })
-        : new Response(FONT_CSS)
-    );
+  it.each([
+    {
+      name: 'the CSS request is rejected',
+      respond: async () => new Response(null, { status: 400 }),
+      reason: /googleapis.*400/,
+    },
+    {
+      name: 'a font file is unavailable',
+      respond: async (url: unknown) =>
+        url === FONT_URL
+          ? new Response(null, { status: 404 })
+          : new Response(FONT_CSS),
+      reason: /gstatic.*404/,
+    },
+    {
+      name: 'the network fails',
+      respond: async () => {
+        throw new Error('offline');
+      },
+      reason: /offline/,
+    },
+  ])('warns and uses a fallback font when $name', async options => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetch).mockImplementation(options.respond);
 
     const pdf = await convertToPdf({ markdown: 'text', styles });
 
     expect(pdf.toString()).toBe('pdf');
     expect(runs[0].template).not.toContain('@font-face');
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('"Lato"'),
+      expect.objectContaining({
+        message: expect.stringMatching(options.reason),
+      })
+    );
+  });
+
+  it('stops waiting for fonts after 10 seconds', async () => {
+    const timeout = new AbortController();
+    const abortTimeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(timeout.signal);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetch).mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () =>
+            reject(init!.signal!.reason)
+          );
+          timeout.abort();
+        })
+    );
+
+    const pdf = await convertToPdf({ markdown: 'text', styles });
+
+    expect(pdf.toString()).toBe('pdf');
+    expect(abortTimeout).toHaveBeenCalledWith(10_000);
+    expect(warn).toHaveBeenCalledOnce();
   });
 
   it('uses a separate directory for exports in the same millisecond', async () => {
