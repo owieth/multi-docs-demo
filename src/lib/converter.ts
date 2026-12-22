@@ -1,3 +1,4 @@
+import { StyleConfig } from '@/types';
 import { exec } from 'child_process';
 import {
   AlignmentType,
@@ -16,12 +17,6 @@ import { join } from 'path';
 import { promisify } from 'util';
 
 const execAsync = promisify(exec);
-
-export interface StyleConfig {
-  fontFamily: string;
-  primaryColor: string; // H1 color
-  secondaryColor: string; // H2 color
-}
 
 export interface ConvertOptions {
   markdown: string;

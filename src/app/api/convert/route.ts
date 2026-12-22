@@ -1,10 +1,6 @@
 import { FONTS } from '@/lib/constants';
-import {
-  ConvertOptions,
-  convertToDocx,
-  convertToPdf,
-  StyleConfig,
-} from '@/lib/converter';
+import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
+import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
