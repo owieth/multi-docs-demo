@@ -23,6 +23,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import sharp from 'sharp';
 import { promisify } from 'util';
 import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
@@ -45,6 +46,10 @@ const PDF_ENGINE_OPTIONS = [
   '--margin-right',
   '25',
 ];
+
+// Pandoc only stops the PDF engine it started when it is interrupted, other
+// signals leave the engine running.
+const PANDOC_LIMITS = { timeout: 30_000, killSignal: 'SIGINT' } as const;
 
 export interface ConvertOptions {
   markdown: string;
@@ -111,29 +116,45 @@ async function embedFontFiles(
   );
 }
 
-// Fetch Google Font CSS and return it for embedding
-async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
-  const fontName = encodeURIComponent(fontFamily);
-  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
-  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
+const fontCSSCache = new Map<string, Promise<string>>();
+
+// Return Google Font CSS for embedding, or an empty string if it fails. The
+// pending request is cached too, so parallel exports share it.
+async function getGoogleFontCSS(fontFamily: string): Promise<string> {
+  let fontCSS = fontCSSCache.get(fontFamily);
+  if (!fontCSS) {
+    fontCSS = fetchGoogleFontCSS(fontFamily);
+    fontCSSCache.set(fontFamily, fontCSS);
+  }
 
   try {
-    const response = await fetchOk(url, {
-      headers: {
-        // Use a user agent that gets TrueType files
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      },
-      signal,
-    });
-    return await embedFontFiles(await response.text(), signal);
+    return await fontCSS;
   } catch (error) {
+    if (fontCSSCache.get(fontFamily) === fontCSS) {
+      fontCSSCache.delete(fontFamily);
+    }
     console.warn(
       `Google Font "${fontFamily}" could not be loaded, using a fallback font:`,
       error
     );
     return '';
   }
+}
+
+async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
+  const fontName = encodeURIComponent(fontFamily);
+  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
+  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
+
+  const response = await fetchOk(url, {
+    headers: {
+      // Use a user agent that gets TrueType files
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    },
+    signal,
+  });
+  return embedFontFiles(await response.text(), signal);
 }
 
 // "$" starts a variable or partial in pandoc templates
@@ -309,22 +330,26 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
     );
 
     // Fetch Google Font CSS for embedding
-    const fontCSS = await fetchGoogleFontCSS(styles.fontFamily);
+    const fontCSS = await getGoogleFontCSS(styles.fontFamily);
 
     await writeFile(inputPath, processedMarkdown, 'utf-8');
     await writeFile(templatePath, generateStyledHtml(fontCSS, styles), 'utf-8');
 
     await writeFile(filterPath, SELF_CONTAINED_FILTER, 'utf-8');
 
-    await execFileAsync('pandoc', [
-      inputPath,
-      `--template=${templatePath}`,
-      `--lua-filter=${filterPath}`,
-      '--pdf-engine=wkhtmltopdf',
-      ...PDF_ENGINE_OPTIONS.map(option => `--pdf-engine-opt=${option}`),
-      '-o',
-      outputPath,
-    ]);
+    await execFileAsync(
+      'pandoc',
+      [
+        inputPath,
+        `--template=${templatePath}`,
+        `--lua-filter=${filterPath}`,
+        '--pdf-engine=wkhtmltopdf',
+        ...PDF_ENGINE_OPTIONS.map(option => `--pdf-engine-opt=${option}`),
+        '-o',
+        outputPath,
+      ],
+      { cwd: workDir, ...PANDOC_LIMITS }
+    );
 
     return await readFile(outputPath);
   } finally {
@@ -337,36 +362,131 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
-type ImageMap = Map<string, Buffer>;
+type ImageMap = Map<string, EmbeddedImage | null>;
 
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
+const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
 
-// Collect embeddable images, keyed by placeholder or data URI
-function collectImages(
+// Content area of the A4 page in pixels at 96 dpi, rounded down
+const MAX_IMAGE_WIDTH = 600;
+const MAX_IMAGE_HEIGHT = 900;
+
+// Decoding needs memory for every pixel, however small the file is
+const MAX_INPUT_PIXELS = 25_000_000;
+
+// Shared by all images in a document. Small images cost time too, so each one
+// counts as at least MIN_IMAGE_COST pixels
+const MAX_DOCUMENT_PIXELS = 100_000_000;
+const MIN_IMAGE_COST = 1_000_000;
+
+// Even parsing an SVG can take seconds, so sharp must never see one
+sharp.block({ operation: ['VipsForeignLoadSvg'] });
+
+const IMAGE_SIGNATURES = [
+  /^\xff\xd8\xff/, // JPEG
+  /^\x89PNG\r\n\x1a\n/,
+  /^GIF8[79]a/,
+  /^RIFF[^]{4}WEBP/,
+];
+
+interface EmbeddedImage {
+  data: Buffer;
+  type: 'jpg' | 'png' | 'gif';
+  width: number;
+  height: number;
+}
+
+const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
+  jpeg: 'jpg',
+  png: 'png',
+  gif: 'gif',
+};
+
+async function loadImage(
+  source: Buffer,
+  budget: { pixels: number }
+): Promise<EmbeddedImage> {
+  budget.pixels -= MIN_IMAGE_COST;
+
+  const header = source.toString('latin1', 0, 12);
+  if (!IMAGE_SIGNATURES.some(signature => signature.test(header))) {
+    throw new Error('Not a PNG, JPEG, GIF or WebP image');
+  }
+
+  const image = sharp(source, {
+    failOn: 'error',
+    limitInputPixels: MAX_INPUT_PIXELS,
+  });
+  const { format, orientation = 1, autoOrient } = await image.metadata();
+  const { width, height } = autoOrient;
+
+  const extraCost = Math.max(0, width * height - MIN_IMAGE_COST);
+  if (extraCost > budget.pixels) {
+    throw new Error('Too many image pixels in one document');
+  }
+  budget.pixels -= extraCost;
+
+  const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
+  const size = {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+
+  const type = EMBEDDABLE_TYPES[format];
+  if (type && orientation === 1) {
+    await image.stats(); // Decodes every pixel, so truncated files throw
+    return { data: source, type, ...size };
+  }
+
+  // DOCX cannot hold formats such as WebP, and viewers may ignore EXIF rotation
+  const upright = image.autoOrient();
+  return format === 'jpeg'
+    ? {
+        data: await upright.jpeg({ quality: 90 }).toBuffer(),
+        type: 'jpg',
+        ...size,
+      }
+    : { data: await upright.png().toBuffer(), type: 'png', ...size };
+}
+
+// Load images, keyed by placeholder or data URI, with null for failures
+async function loadImages(
   tokens: TokensList,
   uploadedImage: ConvertOptions['image']
-): ImageMap {
-  const images: ImageMap = new Map();
+): Promise<ImageMap> {
+  const sources = new Map<string, string>();
 
-  if (uploadedImage) {
-    images.set(IMAGE_PLACEHOLDER, Buffer.from(uploadedImage.base64, 'base64'));
-  }
+  if (uploadedImage) sources.set(IMAGE_PLACEHOLDER, uploadedImage.base64);
 
   marked.walkTokens(tokens, token => {
     if (token.type !== 'image') return;
     const base64 = /^data:image\/[^,]*;base64,(.+)$/i.exec(token.href)?.[1];
-    if (base64) images.set(token.href, Buffer.from(base64, 'base64'));
+    if (base64) sources.set(token.href, base64);
   });
 
+  const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
+  const budget = { pixels: MAX_DOCUMENT_PIXELS };
+  for (const [key, base64] of sources) {
+    if (budget.pixels < MIN_IMAGE_COST) {
+      console.error('Too many images for one DOCX, skipping the rest');
+      break;
+    }
+    try {
+      images.set(key, await loadImage(Buffer.from(base64, 'base64'), budget));
+    } catch (error) {
+      console.error('Could not embed image in DOCX:', error);
+    }
+  }
   return images;
 }
 
-function createImageRun(data: Buffer): ImageRun {
-  return new ImageRun({
-    data,
-    transformation: { width: 400, height: 300 },
-    type: 'png',
-  });
+function createImageRun({
+  data,
+  type,
+  width,
+  height,
+}: EmbeddedImage): ImageRun {
+  return new ImageRun({ data, type, transformation: { width, height } });
 }
 
 function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
@@ -398,15 +518,23 @@ export function parseInlineTokens(
     );
   };
 
+  const pushImage = (image: EmbeddedImage | null) => {
+    if (image) {
+      runs.push(createImageRun(image));
+    } else {
+      pushText(IMAGE_FAILED_TEXT);
+    }
+  };
+
   for (const token of tokens) {
     if (token.type === 'text') {
       const uploadedImage = images.get(IMAGE_PLACEHOLDER);
-      const parts = uploadedImage
-        ? token.text.split(IMAGE_PLACEHOLDER)
-        : [token.text];
+      const parts =
+        uploadedImage !== undefined
+          ? token.text.split(IMAGE_PLACEHOLDER)
+          : [token.text];
       parts.forEach((part: string, index: number) => {
-        if (index > 0 && uploadedImage)
-          runs.push(createImageRun(uploadedImage));
+        if (index > 0 && uploadedImage !== undefined) pushImage(uploadedImage);
         pushText(part);
       });
     } else if (token.type === 'escape') {
@@ -417,8 +545,8 @@ export function parseInlineTokens(
       pushText((token as Tokens.Checkbox).checked ? '☑ ' : '☐ ');
     } else if (token.type === 'image') {
       const image = images.get(token.href);
-      if (image) {
-        runs.push(createImageRun(image));
+      if (image !== undefined) {
+        pushImage(image);
       } else {
         pushText(token.text);
       }
@@ -704,7 +832,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
-  const images = collectImages(tokens, image);
+  const images = await loadImages(tokens, image);
 
   const numbering: BlockContext['numbering'] = [];
   const children = renderBlocks(tokens, {

@@ -123,7 +123,7 @@ sequenceDiagram
    - Tables with column alignment, and horizontal rules
    - Code blocks with monospace font and shading
    - Blockquotes with italic styling
-   - Images with base64 data
+   - Images at their own proportions, scaled down to fit the page; other formats such as WebP are converted to PNG
 3. **Pack to Buffer** - Uses `Packer.toBuffer()` to generate the DOCX binary
 
 ## Tech Stack
@@ -246,7 +246,11 @@ Converts markdown to PDF or DOCX format.
 
 - `200 OK` - Binary file (PDF or DOCX)
 - `400 Bad Request` - Missing required fields
-- `500 Internal Server Error` - Conversion failed
+- `413 Payload Too Large` - Request body over 5 MB (an image of about 3.7 MB)
+- `429 Too Many Requests` - More than 30 requests per minute from one address (see `Retry-After`)
+- `500 Internal Server Error` - Conversion failed or took longer than 30 seconds
+
+The rate limit is kept in memory, so each server instance counts on its own and a restart resets it. It uses the last address in `X-Forwarded-For`, so run the app behind a proxy that sets or appends this header.
 
 **Headers:**
 
@@ -355,7 +359,9 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 - Verify the image is properly base64-encoded
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
+- In DOCX, `[Image could not be embedded]` marks an image that is corrupt or not allowed; the server log has the reason
 - The upload accepts PNG, JPEG and GIF images of up to 3.5 MB
+- DOCX embeds PNG, JPEG, GIF and WebP; it does not embed other formats, images over 25 megapixels, or more than 100 megapixels per document, where every image counts as at least one
 
 ## Future Improvements
 
