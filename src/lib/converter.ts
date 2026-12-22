@@ -268,6 +268,7 @@ type InlineOptions = Pick<
 >;
 
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
+const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
 
 // Content area of the A4 page in pixels at 96 dpi, rounded down
 const MAX_IMAGE_WIDTH = 600;
@@ -287,11 +288,8 @@ const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
 };
 
 async function loadImage(source: Buffer): Promise<EmbeddedImage> {
-  const {
-    format,
-    orientation = 1,
-    autoOrient,
-  } = await sharp(source).metadata();
+  const image = sharp(source, { failOn: 'error' });
+  const { format, orientation = 1, autoOrient } = await image.metadata();
   const { width, height } = autoOrient;
   const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
   const size = {
@@ -300,10 +298,13 @@ async function loadImage(source: Buffer): Promise<EmbeddedImage> {
   };
 
   const type = EMBEDDABLE_TYPES[format];
-  if (type && orientation === 1) return { data: source, type, ...size };
+  if (type && orientation === 1) {
+    await image.stats(); // Decodes every pixel, so truncated files throw
+    return { data: source, type, ...size };
+  }
 
   // DOCX cannot hold formats such as WebP, and viewers may ignore EXIF rotation
-  const upright = sharp(source).autoOrient();
+  const upright = image.autoOrient();
   return format === 'jpeg'
     ? {
         data: await upright.jpeg({ quality: 90 }).toBuffer(),
@@ -313,11 +314,11 @@ async function loadImage(source: Buffer): Promise<EmbeddedImage> {
     : { data: await upright.png().toBuffer(), type: 'png', ...size };
 }
 
-// Load embeddable images, keyed by placeholder or data URI
+// Load images, keyed by placeholder or data URI, with null for failures
 async function loadImages(
   tokens: TokensList,
   uploadedImage: ConvertOptions['image']
-): Promise<Map<string, EmbeddedImage>> {
+): Promise<Map<string, EmbeddedImage | null>> {
   const sources = new Map<string, string>();
 
   if (uploadedImage) sources.set(IMAGE_PLACEHOLDER, uploadedImage.base64);
@@ -328,12 +329,13 @@ async function loadImages(
     if (base64) sources.set(token.href, base64);
   });
 
-  const images = new Map<string, EmbeddedImage>();
+  const images = new Map<string, EmbeddedImage | null>();
   for (const [key, base64] of sources) {
     try {
       images.set(key, await loadImage(Buffer.from(base64, 'base64')));
-    } catch {
-      // Skip image if it fails
+    } catch (error) {
+      console.error('Could not embed image in DOCX:', error);
+      images.set(key, null);
     }
   }
   return images;
@@ -350,7 +352,7 @@ function createImageRun({
 
 function isImageOnly(
   tokens: Token[] | undefined,
-  images: Map<string, EmbeddedImage>
+  images: Map<string, EmbeddedImage | null>
 ): boolean {
   if (tokens?.length !== 1) return false;
   const [token] = tokens;
@@ -361,7 +363,7 @@ function isImageOnly(
 function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
-  images: Map<string, EmbeddedImage>,
+  images: Map<string, EmbeddedImage | null>,
   baseOptions: InlineOptions = {}
 ): (TextRun | ImageRun)[] {
   if (!tokens) return [];
@@ -380,15 +382,23 @@ function parseInlineTokens(
     );
   };
 
+  const pushImage = (image: EmbeddedImage | null) => {
+    if (image) {
+      runs.push(createImageRun(image));
+    } else {
+      pushText(IMAGE_FAILED_TEXT);
+    }
+  };
+
   for (const token of tokens) {
     if (token.type === 'text') {
       const uploadedImage = images.get(IMAGE_PLACEHOLDER);
-      const parts = uploadedImage
-        ? token.text.split(IMAGE_PLACEHOLDER)
-        : [token.text];
+      const parts =
+        uploadedImage !== undefined
+          ? token.text.split(IMAGE_PLACEHOLDER)
+          : [token.text];
       parts.forEach((part: string, index: number) => {
-        if (index > 0 && uploadedImage)
-          runs.push(createImageRun(uploadedImage));
+        if (index > 0 && uploadedImage !== undefined) pushImage(uploadedImage);
         pushText(part);
       });
     } else if (token.type === 'escape') {
@@ -397,8 +407,8 @@ function parseInlineTokens(
       runs.push(new TextRun({ break: 1 }));
     } else if (token.type === 'image') {
       const image = images.get(token.href);
-      if (image) {
-        runs.push(createImageRun(image));
+      if (image !== undefined) {
+        pushImage(image);
       } else {
         pushText(token.text);
       }
