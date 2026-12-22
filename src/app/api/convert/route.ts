@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { FONTS } from '@/lib/constants';
 import {
   ConvertOptions,
@@ -5,6 +6,10 @@ import {
   convertToPdf,
   StyleConfig,
 } from '@/lib/converter';
+=======
+import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
+import { StyleConfig } from '@/types';
+>>>>>>> origin/main
 import { NextRequest, NextResponse } from 'next/server';
 
 interface RequestBody {
