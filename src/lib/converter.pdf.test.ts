@@ -1,5 +1,5 @@
 import type { StyleConfig } from '@/types';
-import { exec, execFileSync, spawnSync } from 'child_process';
+import { execFile, execFileSync, spawnSync } from 'child_process';
 import {
   existsSync,
   mkdtempSync,
@@ -15,7 +15,7 @@ import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 vi.mock('child_process', async importOriginal => ({
   ...(await importOriginal<typeof import('child_process')>()),
-  exec: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 const styles: StyleConfig = {
@@ -28,7 +28,8 @@ const FONT_URL = 'https://fonts.gstatic.com/s/lato/regular.ttf';
 const FONT_CSS = `@font-face { font-family: 'Lato'; src: url(${FONT_URL}) format('truetype'); }`;
 
 interface PandocRun {
-  command: string;
+  file: string;
+  args: string[];
   template: string;
   outputPath: string;
 }
@@ -36,29 +37,28 @@ interface PandocRun {
 let runs: PandocRun[];
 let failure: Error | null;
 
-function readOption(command: string, pattern: RegExp) {
-  return command.match(pattern)![1];
+function readOption(args: string[], name: string) {
+  return args.find(arg => arg.startsWith(`${name}=`))!.slice(name.length + 1);
 }
 
 beforeEach(() => {
   runs = [];
   failure = null;
-  vi.mocked(exec).mockImplementation(((
-    command: string,
+  vi.mocked(execFile).mockImplementation(((
+    file: string,
+    args: string[],
     callback: (error: Error | null, output: object) => void
   ) => {
-    const outputPath = readOption(command, / -o "([^"]+)"/);
+    const outputPath = args[args.indexOf('-o') + 1];
     runs.push({
       outputPath,
-      command,
-      template: readFileSync(
-        readOption(command, /--template="([^"]+)"/),
-        'utf-8'
-      ),
+      file,
+      args,
+      template: readFileSync(readOption(args, '--template'), 'utf-8'),
     });
     writeFileSync(outputPath, 'pdf');
     callback(failure, { stdout: '', stderr: '' });
-  }) as unknown as typeof exec);
+  }) as unknown as typeof execFile);
 
   vi.stubGlobal(
     'fetch',
@@ -77,12 +77,17 @@ describe('convertToPdf', () => {
   it('runs the PDF engine without file, network or script access', async () => {
     await convertToPdf({ markdown: 'text', styles });
 
-    const { command } = runs[0];
-    expect(command).toContain('--pdf-engine-opt=--disable-local-file-access');
-    expect(command).toContain('--pdf-engine-opt=--disable-javascript');
-    expect(command).toContain('--pdf-engine-opt=--proxy');
-    expect(command).toContain('--lua-filter=');
-    expect(command).not.toContain('--enable-local-file-access');
+    const { file, args } = runs[0];
+    expect(file).toBe('pandoc');
+    expect(args).toEqual(
+      expect.arrayContaining([
+        '--pdf-engine-opt=--disable-local-file-access',
+        '--pdf-engine-opt=--disable-javascript',
+        '--pdf-engine-opt=--proxy',
+        expect.stringMatching(/^--lua-filter=/),
+      ])
+    );
+    expect(args).not.toContain('--pdf-engine-opt=--enable-local-file-access');
   });
 
   it('embeds the font files in the template', async () => {
@@ -93,17 +98,65 @@ describe('convertToPdf', () => {
     expect(runs[0].template).not.toContain('https://');
   });
 
-  it('converts without the font when a font file is unavailable', async () => {
-    vi.mocked(fetch).mockImplementation(async url =>
-      url === FONT_URL
-        ? new Response(null, { status: 404 })
-        : new Response(FONT_CSS)
-    );
+  it.each([
+    {
+      name: 'the CSS request is rejected',
+      respond: async () => new Response(null, { status: 400 }),
+      reason: /googleapis.*400/,
+    },
+    {
+      name: 'a font file is unavailable',
+      respond: async (url: unknown) =>
+        url === FONT_URL
+          ? new Response(null, { status: 404 })
+          : new Response(FONT_CSS),
+      reason: /gstatic.*404/,
+    },
+    {
+      name: 'the network fails',
+      respond: async () => {
+        throw new Error('offline');
+      },
+      reason: /offline/,
+    },
+  ])('warns and uses a fallback font when $name', async options => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetch).mockImplementation(options.respond);
 
     const pdf = await convertToPdf({ markdown: 'text', styles });
 
     expect(pdf.toString()).toBe('pdf');
     expect(runs[0].template).not.toContain('@font-face');
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('"Lato"'),
+      expect.objectContaining({
+        message: expect.stringMatching(options.reason),
+      })
+    );
+  });
+
+  it('stops waiting for fonts after 10 seconds', async () => {
+    const timeout = new AbortController();
+    const abortTimeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(timeout.signal);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetch).mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () =>
+            reject(init!.signal!.reason)
+          );
+          timeout.abort();
+        })
+    );
+
+    const pdf = await convertToPdf({ markdown: 'text', styles });
+
+    expect(pdf.toString()).toBe('pdf');
+    expect(abortTimeout).toHaveBeenCalledWith(10_000);
+    expect(warn).toHaveBeenCalledOnce();
   });
 
   it('uses a separate directory for exports in the same millisecond', async () => {
@@ -144,7 +197,8 @@ describe('convertToPdf', () => {
 
 const hasPandoc = spawnSync('pandoc', ['--version']).status === 0;
 
-describe.skipIf(!hasPandoc)('SELF_CONTAINED_FILTER', () => {
+// CI must run these tests, so they fail there when pandoc is missing
+describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
   let dir: string;
 
   beforeEach(() => {
