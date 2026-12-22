@@ -1,9 +1,10 @@
+import type { StyleConfig } from '@/types';
 import { exec, execFileSync, spawnSync } from 'child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { convertToPdf, type StyleConfig } from './converter';
+import { convertToPdf } from './converter';
 import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 vi.mock('child_process', async importOriginal => ({

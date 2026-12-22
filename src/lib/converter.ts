@@ -1,3 +1,4 @@
+import { StyleConfig } from '@/types';
 import { exec } from 'child_process';
 import {
   AlignmentType,
@@ -35,12 +36,6 @@ const PDF_ENGINE_OPTIONS = [
   '--margin-right',
   '25',
 ];
-
-export interface StyleConfig {
-  fontFamily: string;
-  primaryColor: string; // H1 color
-  secondaryColor: string; // H2 color
-}
 
 export interface ConvertOptions {
   markdown: string;
