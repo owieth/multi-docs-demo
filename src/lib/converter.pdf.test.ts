@@ -1,5 +1,10 @@
 import type { StyleConfig } from '@/types';
-import { execFile, execFileSync, spawnSync } from 'child_process';
+import {
+  execFile,
+  execFileSync,
+  spawnSync,
+  type ExecFileOptions,
+} from 'child_process';
 import {
   existsSync,
   mkdtempSync,
@@ -30,6 +35,7 @@ const FONT_CSS = `@font-face { font-family: 'Lato'; src: url(${FONT_URL}) format
 interface PandocRun {
   file: string;
   args: string[];
+  options: ExecFileOptions;
   template: string;
   outputPath: string;
 }
@@ -47,6 +53,7 @@ beforeEach(() => {
   vi.mocked(execFile).mockImplementation(((
     file: string,
     args: string[],
+    options: ExecFileOptions,
     callback: (error: Error | null, output: object) => void
   ) => {
     const outputPath = args[args.indexOf('-o') + 1];
@@ -54,6 +61,7 @@ beforeEach(() => {
       outputPath,
       file,
       args,
+      options,
       template: readFileSync(readOption(args, '--template'), 'utf-8'),
     });
     writeFileSync(outputPath, 'pdf');
@@ -88,6 +96,16 @@ describe('convertToPdf', () => {
       ])
     );
     expect(args).not.toContain('--pdf-engine-opt=--enable-local-file-access');
+  });
+
+  it('interrupts pandoc when it takes too long', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    expect(runs[0].options).toEqual({
+      cwd: dirname(runs[0].outputPath),
+      timeout: 30_000,
+      killSignal: 'SIGINT',
+    });
   });
 
   it('embeds the font files in the template', async () => {

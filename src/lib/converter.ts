@@ -46,6 +46,10 @@ const PDF_ENGINE_OPTIONS = [
   '25',
 ];
 
+// Pandoc only stops the PDF engine it started when it is interrupted, other
+// signals leave the engine running.
+const PANDOC_LIMITS = { timeout: 30_000, killSignal: 'SIGINT' } as const;
+
 export interface ConvertOptions {
   markdown: string;
   styles: StyleConfig;
@@ -316,15 +320,19 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
 
     await writeFile(filterPath, SELF_CONTAINED_FILTER, 'utf-8');
 
-    await execFileAsync('pandoc', [
-      inputPath,
-      `--template=${templatePath}`,
-      `--lua-filter=${filterPath}`,
-      '--pdf-engine=wkhtmltopdf',
-      ...PDF_ENGINE_OPTIONS.map(option => `--pdf-engine-opt=${option}`),
-      '-o',
-      outputPath,
-    ]);
+    await execFileAsync(
+      'pandoc',
+      [
+        inputPath,
+        `--template=${templatePath}`,
+        `--lua-filter=${filterPath}`,
+        '--pdf-engine=wkhtmltopdf',
+        ...PDF_ENGINE_OPTIONS.map(option => `--pdf-engine-opt=${option}`),
+        '-o',
+        outputPath,
+      ],
+      { cwd: workDir, ...PANDOC_LIMITS }
+    );
 
     return await readFile(outputPath);
   } finally {
