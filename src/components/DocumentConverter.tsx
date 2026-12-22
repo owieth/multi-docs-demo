@@ -2,7 +2,7 @@
 
 import { getExportErrorMessage } from '@/lib/exportError';
 import { ExportFormat, FontOption, StyleConfig, UploadedImage } from '@/types';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ImageUpload } from './ImageUpload';
 import { MarkdownEditor } from './MarkdownEditor';
 import { StyleControls } from './StyleControls';
@@ -57,6 +57,20 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
     secondaryColor: '#2d5a87',
   });
   const [image, setImage] = useState<UploadedImage | null>(null);
+
+  const hasUnsavedChanges =
+    markdown !== SAMPLE_MARKDOWN && markdown.trim() !== '';
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+
+    function warnBeforeLeaving(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [hasUnsavedChanges]);
 
   async function handleExport(format: ExportFormat) {
     setLoading(format);
