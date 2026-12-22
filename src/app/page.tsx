@@ -1,5 +1,6 @@
 'use client';
 
+import { StyleConfig } from '@/types';
 import { useRef, useState } from 'react';
 
 // Popular Google Fonts
@@ -49,12 +50,6 @@ function greet(name) {
 
 Thank you for trying this converter!
 `;
-
-interface StyleConfig {
-  fontFamily: string;
-  primaryColor: string;
-  secondaryColor: string;
-}
 
 export default function Home() {
   const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN);
