@@ -1,4 +1,5 @@
 import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
+import { getClientAddress, RateLimiter } from '@/lib/rate-limit';
 import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -12,7 +13,18 @@ interface RequestBody {
   };
 }
 
+const rateLimiter = new RateLimiter({ capacity: 30, refillIntervalMs: 2000 });
+
 export async function POST(request: NextRequest) {
+  const address = getClientAddress(request.headers);
+  const retryAfter = address ? rateLimiter.take(address) : 0;
+  if (retryAfter > 0) {
+    return NextResponse.json(
+      { error: `Too many requests, try again in ${retryAfter} seconds` },
+      { status: 429, headers: { 'Retry-After': String(retryAfter) } }
+    );
+  }
+
   try {
     const body: RequestBody = await request.json();
     const { markdown, format, styles, image } = body;
