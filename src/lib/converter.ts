@@ -116,29 +116,45 @@ async function embedFontFiles(
   );
 }
 
-// Fetch Google Font CSS and return it for embedding
-async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
-  const fontName = encodeURIComponent(fontFamily);
-  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
-  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
+const fontCSSCache = new Map<string, Promise<string>>();
+
+// Return Google Font CSS for embedding, or an empty string if it fails. The
+// pending request is cached too, so parallel exports share it.
+async function getGoogleFontCSS(fontFamily: string): Promise<string> {
+  let fontCSS = fontCSSCache.get(fontFamily);
+  if (!fontCSS) {
+    fontCSS = fetchGoogleFontCSS(fontFamily);
+    fontCSSCache.set(fontFamily, fontCSS);
+  }
 
   try {
-    const response = await fetchOk(url, {
-      headers: {
-        // Use a user agent that gets TrueType files
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      },
-      signal,
-    });
-    return await embedFontFiles(await response.text(), signal);
+    return await fontCSS;
   } catch (error) {
+    if (fontCSSCache.get(fontFamily) === fontCSS) {
+      fontCSSCache.delete(fontFamily);
+    }
     console.warn(
       `Google Font "${fontFamily}" could not be loaded, using a fallback font:`,
       error
     );
     return '';
   }
+}
+
+async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
+  const fontName = encodeURIComponent(fontFamily);
+  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
+  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
+
+  const response = await fetchOk(url, {
+    headers: {
+      // Use a user agent that gets TrueType files
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    },
+    signal,
+  });
+  return embedFontFiles(await response.text(), signal);
 }
 
 // "$" starts a variable or partial in pandoc templates
@@ -314,7 +330,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
     );
 
     // Fetch Google Font CSS for embedding
-    const fontCSS = await fetchGoogleFontCSS(styles.fontFamily);
+    const fontCSS = await getGoogleFontCSS(styles.fontFamily);
 
     await writeFile(inputPath, processedMarkdown, 'utf-8');
     await writeFile(templatePath, generateStyledHtml(fontCSS, styles), 'utf-8');
