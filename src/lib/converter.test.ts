@@ -1,3 +1,4 @@
+import type { StyleConfig } from '@/types';
 import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
@@ -8,7 +9,6 @@ import {
   hexToDocxColor,
   parseInlineTokens,
   type ConvertOptions,
-  type StyleConfig,
 } from './converter';
 
 const styles: StyleConfig = {
