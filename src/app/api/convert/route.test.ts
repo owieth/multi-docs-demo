@@ -114,6 +114,27 @@ describe('POST /api/convert', () => {
     expect(response.status).toBe(200);
   });
 
+  it.each(
+    ['primaryColor', 'secondaryColor'].flatMap(key =>
+      [
+        'red',
+        '#fff',
+        '112233',
+        '#11223g',
+        '#112233; margin: 0',
+        '#112233\n',
+      ].map(color => ({ key, color }))
+    )
+  )('rejects $key $color', async ({ key, color }) => {
+    const response = await post({
+      ...validBody,
+      styles: { ...validBody.styles, [key]: color },
+    });
+
+    expect(response.status).toBe(400);
+    expect(convertToDocx).not.toHaveBeenCalled();
+  });
+
   it('returns 500 when the conversion fails', async () => {
     const consoleError = vi
       .spyOn(console, 'error')
