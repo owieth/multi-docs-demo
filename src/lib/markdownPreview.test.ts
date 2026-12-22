@@ -6,6 +6,8 @@ const image = {
   base64: 'iVBORw0KGgo=',
   mimeType: 'image/png',
   preview: 'data:image/png;base64,iVBORw0KGgo=',
+  name: 'pixel.png',
+  size: 8,
 };
 
 function render(markdown: string) {
