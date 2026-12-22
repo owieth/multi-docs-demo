@@ -9,6 +9,7 @@ interface MarkdownEditorProps {
   onMarkdownChange: (markdown: string) => void;
   loading: ExportFormat | null;
   error: string | null;
+  exported: ExportFormat | null;
   onExport: (format: ExportFormat) => void;
 }
 
@@ -17,6 +18,7 @@ export function MarkdownEditor({
   onMarkdownChange,
   loading,
   error,
+  exported,
   onExport,
 }: MarkdownEditorProps) {
   const textareaId = useId();
@@ -59,6 +61,16 @@ export function MarkdownEditor({
             {error}
           </p>
         )}
+
+        {/* Always mounted: screen readers only announce changes inside it */}
+        <div role="status">
+          {exported && (
+            <p className="mt-3 rounded-md bg-green-50 px-3 py-2 text-sm text-pretty text-green-800">
+              Your {exported.toUpperCase()} is ready and the download should
+              start now. If it does not, check whether your browser blocked it.
+            </p>
+          )}
+        </div>
       </div>
 
       <textarea
