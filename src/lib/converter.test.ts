@@ -45,6 +45,9 @@ function parseParagraph(xml: string) {
     text: runs.map(run => run.text).join(''),
     style: xml.match(/<w:pStyle w:val="([^"]*)"/)?.[1],
     isListItem: xml.includes('<w:numPr>'),
+    level: Number(xml.match(/<w:ilvl w:val="(\d+)"/)?.[1]),
+    numberingId: xml.match(/<w:numId w:val="(\d+)"/)?.[1],
+    indent: Number(xml.match(/<w:ind [^>]*w:left="(\d+)"/)?.[1] ?? 0),
     hasImage: xml.includes('<w:drawing>'),
   };
 }
@@ -231,6 +234,50 @@ describe('convertToDocx', () => {
     ]);
   });
 
+  it('keeps nested and loosely spaced list items', async () => {
+    expect(
+      await renderDocx('- **a**\n  - b\n    - c\n\n- d\n\n  more')
+    ).toMatchObject([
+      { text: 'a', isListItem: true, level: 0, runs: [{ bold: true }] },
+      { text: 'b', isListItem: true, level: 1 },
+      { text: 'c', isListItem: true, level: 2 },
+      { text: 'd', isListItem: true, level: 0 },
+      { text: 'more', isListItem: false, indent: 720 },
+    ]);
+  });
+
+  it('keeps code blocks inside list items', async () => {
+    expect(await renderDocx('- a\n\n  ```\n  b\n  ```')).toMatchObject([
+      { text: 'a', isListItem: true },
+      { text: 'b', isListItem: false, indent: 720 },
+    ]);
+  });
+
+  it('numbers ordered lists separately and keeps their start', async () => {
+    const docx = await convertToDocx({
+      markdown: '1. a\n2. b\n\nBetween\n\n5. c',
+      styles,
+    });
+    const [a, b, , c] = await readParagraphs(docx);
+    const zip = await JSZip.loadAsync(docx);
+    const numbering = await zip.file('word/numbering.xml')!.async('string');
+
+    expect(a.numberingId).toBe(b.numberingId);
+    expect(a.numberingId).not.toBe(c.numberingId);
+    expect(numbering).toContain(
+      '<w:start w:val="1"/><w:numFmt w:val="decimal"/>'
+    );
+    expect(numbering).toContain(
+      '<w:start w:val="5"/><w:numFmt w:val="decimal"/>'
+    );
+  });
+
+  it('shows the state of task list items', async () => {
+    const paragraphs = await renderDocx('- [x] done\n- [ ] open');
+
+    expect(paragraphs.map(p => p.text)).toEqual(['☑ done', '☐ open']);
+  });
+
   it('renders code blocks as one monospace paragraph per line', async () => {
     const paragraphs = await renderDocx('```\nfirst\n\n  third\n```');
 
@@ -241,6 +288,18 @@ describe('convertToDocx', () => {
   it('renders blockquotes in italics', async () => {
     expect(await renderDocx('> quoted')).toMatchObject([
       { text: 'quoted', runs: [{ italics: true, font: 'Lato' }] },
+    ]);
+  });
+
+  it('keeps formatting, lists and nested quotes in blockquotes', async () => {
+    expect(await renderDocx('> a **b**\n>\n> - c\n>\n> > d')).toMatchObject([
+      {
+        text: 'a b',
+        indent: 480,
+        runs: [{ bold: false }, { bold: true, italics: true }],
+      },
+      { text: 'c', isListItem: true, indent: 1200 },
+      { text: 'd', indent: 960, runs: [{ italics: true }] },
     ]);
   });
 
