@@ -347,7 +347,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 - Verify the image is properly base64-encoded
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
-- Supported formats: PNG, JPEG, GIF, WebP
+- The upload accepts PNG, JPEG and GIF images of up to 3.5 MB
 
 ## Future Improvements
 
