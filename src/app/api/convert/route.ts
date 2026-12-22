@@ -1,3 +1,4 @@
+import { FONTS } from '@/lib/constants';
 import {
   ConvertOptions,
   convertToDocx,
@@ -43,6 +44,13 @@ export async function POST(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: 'Style configuration is required' },
+        { status: 400 }
+      );
+    }
+
+    if (!FONTS.includes(styles.fontFamily)) {
+      return NextResponse.json(
+        { error: 'Font family is not supported' },
         { status: 400 }
       );
     }
