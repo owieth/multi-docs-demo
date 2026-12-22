@@ -2,13 +2,7 @@
   "name": "multi-docs-temp",
   "version": "0.1.0",
   "private": true,
-  "pnpm": {
-    "overrides": {
-      "minimatch": "9.0.9",
-      "flatted": "^3.4.2",
-      "ajv": "^6.14.0"
-    }
-  },
+  "packageManager": "pnpm@10.29.3",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
