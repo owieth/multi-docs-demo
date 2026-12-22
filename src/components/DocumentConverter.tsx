@@ -1,5 +1,6 @@
 'use client';
 
+import { getExportErrorMessage } from '@/lib/exportError';
 import { ExportFormat, FontOption, StyleConfig, UploadedImage } from '@/types';
 import { useEffect, useState } from 'react';
 import { ImageUpload } from './ImageUpload';
@@ -91,8 +92,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Conversion failed');
+        throw new Error(await getExportErrorMessage(response));
       }
 
       const blob = await response.blob();
