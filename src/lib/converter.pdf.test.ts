@@ -144,7 +144,8 @@ describe('convertToPdf', () => {
 
 const hasPandoc = spawnSync('pandoc', ['--version']).status === 0;
 
-describe.skipIf(!hasPandoc)('SELF_CONTAINED_FILTER', () => {
+// CI must run these tests, so they fail there when pandoc is missing
+describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
   let dir: string;
 
   beforeEach(() => {
