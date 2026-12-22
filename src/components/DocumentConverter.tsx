@@ -1,5 +1,6 @@
 'use client';
 
+import { getExportErrorMessage } from '@/lib/exportError';
 import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
 import { useState } from 'react';
 import { ImageUpload } from './ImageUpload';
@@ -49,6 +50,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
   const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN);
   const [loading, setLoading] = useState<ExportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exported, setExported] = useState<ExportFormat | null>(null);
   const [styles, setStyles] = useState<StyleConfig>({
     fontFamily: 'Inter',
     primaryColor: '#1e3a5f',
@@ -59,6 +61,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
   async function handleExport(format: ExportFormat) {
     setLoading(format);
     setError(null);
+    setExported(null);
 
     try {
       const response = await fetch('/api/convert', {
@@ -75,8 +78,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Conversion failed');
+        throw new Error(await getExportErrorMessage(response));
       }
 
       const blob = await response.blob();
@@ -88,6 +90,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      setExported(format);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed');
     } finally {
@@ -102,6 +105,8 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
           markdown={markdown}
           onMarkdownChange={setMarkdown}
           loading={loading}
+          error={error}
+          exported={exported}
           onExport={handleExport}
         />
 
@@ -115,12 +120,6 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
           <StylePreview styles={styles} />
         </div>
       </div>
-
-      {error && (
-        <div className="mt-4 rounded-md bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
     </>
   );
 }
