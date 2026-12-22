@@ -328,12 +328,16 @@ describe('DOCX images', () => {
       return `![x](data:image/png;base64,${data})`;
     }).join('\n\n');
 
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const paragraphs = await renderDocx(markdown);
 
     expect(paragraphs.map(p => p.hasImage)).toEqual([
       ...Array(limit).fill(true),
       false,
     ]);
+    expect(paragraphs.at(-1)?.text).toBe('[Image could not be embedded]');
+    expect(logError).toHaveBeenCalledOnce();
+    logError.mockRestore();
   });
 });
 
