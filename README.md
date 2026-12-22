@@ -196,8 +196,10 @@ multi-docs-demo/
 │   │   ├── layout.tsx            # Root layout
 │   │   ├── page.tsx              # Main UI with editor
 │   │   └── globals.css           # Global styles
-│   └── lib/
-│       └── converter.ts          # PDF/DOCX conversion logic
+│   ├── lib/
+│   │   └── converter.ts          # PDF/DOCX conversion logic
+│   └── types/
+│       └── index.ts              # Shared types
 ├── templates/
 │   └── pdf-template.html         # Legacy PDF template
 ├── package.json
