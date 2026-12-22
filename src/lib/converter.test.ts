@@ -49,6 +49,7 @@ function parseParagraph(xml: string) {
     numberingId: xml.match(/<w:numId w:val="(\d+)"/)?.[1],
     indent: Number(xml.match(/<w:ind [^>]*w:left="(\d+)"/)?.[1] ?? 0),
     hasImage: xml.includes('<w:drawing>'),
+    hasRule: /<w:pBdr><w:bottom /.test(xml),
   };
 }
 
@@ -301,6 +302,46 @@ describe('convertToDocx', () => {
       { text: 'c', isListItem: true, indent: 1200 },
       { text: 'd', indent: 960, runs: [{ italics: true }] },
     ]);
+  });
+
+  it('renders tables with a header row, alignment and formatting', async () => {
+    const docx = await convertToDocx({
+      markdown: '| a | b |\n|:-:|--:|\n| **c** | d |',
+      styles,
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const [header, body] = xml.match(/<w:tr>[^]*?<\/w:tr>/g)!;
+
+    expect(header).toContain('<w:tblHeader/>');
+    expect(body).not.toContain('<w:tblHeader/>');
+    expect(body).toMatch(/<w:jc w:val="center"\/>[^]*<w:jc w:val="right"\/>/);
+    expect(await readParagraphs(docx)).toMatchObject([
+      { text: 'a', runs: [{ bold: true, color: '112233' }] },
+      { text: 'b', runs: [{ bold: true, color: '112233' }] },
+      { text: 'c', runs: [{ bold: true }] },
+      { text: 'd', runs: [{ bold: false }] },
+      { text: '' }, // Spacer after the table
+    ]);
+  });
+
+  it('separates tables that follow each other', async () => {
+    const table = '| a |\n|---|\n| b |';
+    const docx = await convertToDocx({
+      markdown: `${table}\n\n${table}`,
+      styles,
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    expect(xml.match(/<w:tbl>/g)).toHaveLength(2);
+    expect(xml).not.toContain('</w:tbl><w:tbl>');
+  });
+
+  it('renders horizontal rules as a bottom border', async () => {
+    const paragraphs = await renderDocx('Before\n\n---\n\nAfter');
+
+    expect(paragraphs.map(p => p.hasRule)).toEqual([false, true, false]);
   });
 
   it.each([
