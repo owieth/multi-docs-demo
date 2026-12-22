@@ -47,7 +47,7 @@ export function MarkdownEditor({
       <textarea
         value={markdown}
         onChange={e => onMarkdownChange(e.target.value)}
-        className="block h-[500px] w-full resize-none p-4 font-mono text-sm text-zinc-800 focus:outline-none"
+        className="block h-[300px] w-full resize-none p-4 font-mono text-sm text-zinc-800 focus:outline-none lg:h-[500px]"
         placeholder="Enter your markdown here..."
       />
     </div>
