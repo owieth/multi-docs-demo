@@ -1,4 +1,4 @@
-import { FONTS } from '@/lib/constants';
+import { FONTS, HEX_COLOR } from '@/lib/constants';
 import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
 import { isSupportedImage } from '@/lib/image';
 import { BodyTooLargeError, readJsonBody } from '@/lib/request-body';
@@ -6,7 +6,6 @@ import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
-const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 interface RequestBody {
   markdown: string;
@@ -68,7 +67,7 @@ export async function POST(request: NextRequest) {
 
     if (image && !isSupportedImage(image)) {
       return NextResponse.json(
-        { error: 'Image must be a valid PNG, JPEG, GIF or WebP file' },
+        { error: 'Image must be a valid PNG, JPEG or GIF file' },
         { status: 400 }
       );
     }

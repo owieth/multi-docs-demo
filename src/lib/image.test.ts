@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { ACCEPTED_IMAGE_TYPES } from './constants';
 import { isSupportedImage } from './image';
 
 const HEADERS = {
   'image/png': '\x89PNG\r\n\x1a\n',
   'image/jpeg': '\xff\xd8\xff\xe0',
   'image/gif': 'GIF89a',
-  'image/webp': 'RIFF\n\0\0\0WEBPVP8 ',
 };
 
 function encode(content: string) {
@@ -13,6 +13,10 @@ function encode(content: string) {
 }
 
 describe('isSupportedImage', () => {
+  it('knows a signature for every accepted type', () => {
+    expect(Object.keys(HEADERS)).toEqual(ACCEPTED_IMAGE_TYPES);
+  });
+
   it.each(Object.entries(HEADERS))('accepts %s', (mimeType, header) => {
     expect(isSupportedImage({ mimeType, base64: encode(header) })).toBe(true);
   });
@@ -27,14 +31,19 @@ describe('isSupportedImage', () => {
     expect(isSupportedImage({ mimeType: 'image/jpeg', base64 })).toBe(false);
   });
 
-  it.each(['text/plain', 'image/svg+xml', 'image/x', 'constructor', '', 1])(
-    'rejects the type %j',
-    mimeType => {
-      const base64 = encode(HEADERS['image/png']);
+  it.each([
+    'text/plain',
+    'image/svg+xml',
+    'image/webp',
+    'image/x',
+    'constructor',
+    '',
+    1,
+  ])('rejects the type %j', mimeType => {
+    const base64 = encode(HEADERS['image/png']);
 
-      expect(isSupportedImage({ mimeType, base64 })).toBe(false);
-    }
-  );
+    expect(isSupportedImage({ mimeType, base64 })).toBe(false);
+  });
 
   it.each(['', 'not base64!', `${encode(HEADERS['image/png'])}) text`, null])(
     'rejects the data %j',
