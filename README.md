@@ -204,7 +204,8 @@ multi-docs-demo/
 │   │   ├── StylePreview.tsx      # Live style preview
 │   │   └── icons/                # SVG icons
 │   ├── lib/
-│   │   └── converter.ts          # PDF/DOCX conversion logic
+│   │   ├── converter.ts          # PDF/DOCX conversion logic
+│   │   └── exportError.ts        # Message for failed exports
 │   └── types/
 │       └── index.ts              # Shared types
 ├── templates/
