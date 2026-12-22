@@ -395,27 +395,13 @@ function parseInlineTokens(
   return runs;
 }
 
-export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
-  const { markdown, styles, image } = options;
+interface BlockContext {
+  styles: StyleConfig;
+  images: Map<string, Buffer>;
+}
 
-  // Process markdown to handle image placeholder
-  let processedMarkdown = markdown;
-  if (!image) {
-    processedMarkdown = markdown.replace(/!\[image\]\(placeholder\)\n?/gi, '');
-    processedMarkdown = processedMarkdown.replace(
-      /\[IMAGE_PLACEHOLDER\]\n?/gi,
-      ''
-    );
-  } else {
-    processedMarkdown = markdown.replace(
-      /!\[image\]\(placeholder\)/gi,
-      '[IMAGE_PLACEHOLDER]'
-    );
-  }
-
-  // Parse markdown to tokens
-  const tokens = marked.lexer(processedMarkdown);
-  const images = collectImages(tokens, image);
+function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
+  const { styles, images } = context;
   const children: Paragraph[] = [];
 
   const primaryColor = hexToDocxColor(styles.primaryColor);
@@ -513,6 +499,32 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
       }
     }
   }
+
+  return children;
+}
+
+export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
+  const { markdown, styles, image } = options;
+
+  // Process markdown to handle image placeholder
+  let processedMarkdown = markdown;
+  if (!image) {
+    processedMarkdown = markdown.replace(/!\[image\]\(placeholder\)\n?/gi, '');
+    processedMarkdown = processedMarkdown.replace(
+      /\[IMAGE_PLACEHOLDER\]\n?/gi,
+      ''
+    );
+  } else {
+    processedMarkdown = markdown.replace(
+      /!\[image\]\(placeholder\)/gi,
+      '[IMAGE_PLACEHOLDER]'
+    );
+  }
+
+  // Parse markdown to tokens
+  const tokens = marked.lexer(processedMarkdown);
+  const images = collectImages(tokens, image);
+  const children = renderBlocks(tokens, { styles, images });
 
   const doc = new Document({
     sections: [
