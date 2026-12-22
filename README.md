@@ -24,7 +24,7 @@ A Next.js proof-of-concept application that converts Markdown documents to both 
 ```mermaid
 flowchart TB
     subgraph Frontend["Frontend (Next.js)"]
-        subgraph UI["page.tsx"]
+        subgraph UI["DocumentConverter.tsx"]
             Editor["Markdown Editor<br/>(textarea)"]
             Styles["Style Controls<br/>• Font Select<br/>• Color Pickers"]
             Image["Image Upload<br/>(base64 encode)"]
@@ -70,7 +70,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as Frontend (page.tsx)
+    participant UI as Frontend (DocumentConverter.tsx)
     participant API as API Route
     participant Conv as Converter
     participant Ext as External Tools
@@ -194,8 +194,15 @@ multi-docs-demo/
 │   │   │   └── convert/
 │   │   │       └── route.ts      # POST endpoint for conversion
 │   │   ├── layout.tsx            # Root layout
-│   │   ├── page.tsx              # Main UI with editor
+│   │   ├── page.tsx              # Page shell and font list
 │   │   └── globals.css           # Global styles
+│   ├── components/
+│   │   ├── DocumentConverter.tsx # Client state and export request
+│   │   ├── MarkdownEditor.tsx    # Textarea and export buttons
+│   │   ├── StyleControls.tsx     # Font select and color pickers
+│   │   ├── ImageUpload.tsx       # Image input and preview
+│   │   ├── StylePreview.tsx      # Live style preview
+│   │   └── icons/                # SVG icons
 │   ├── lib/
 │   │   └── converter.ts          # PDF/DOCX conversion logic
 │   └── types/
