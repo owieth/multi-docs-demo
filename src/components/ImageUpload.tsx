@@ -3,6 +3,21 @@ import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { UploadIcon } from './icons/UploadIcon';
 
+// Formats that both the PDF and the DOCX export can show
+const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/gif'];
+// Base64 adds a third, and the API accepts requests of up to 5 MB
+const MAX_SIZE_MB = 3.5;
+
+function validateImage(file: File): string | null {
+  if (!ACCEPTED_TYPES.includes(file.type)) {
+    return `${file.name} is not a PNG, JPEG or GIF image.`;
+  }
+  if (file.size > MAX_SIZE_MB * 1024 * 1024) {
+    return `${file.name} is larger than ${MAX_SIZE_MB} MB.`;
+  }
+  return null;
+}
+
 interface ImageUploadProps {
   image: UploadedImage | null;
   onImageChange: (image: UploadedImage | null) => void;
@@ -41,7 +56,10 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
   }
 
   function readImage(file: File) {
-    setError(null);
+    const validationError = validateImage(file);
+    setError(validationError);
+    if (validationError) return;
+
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
@@ -94,7 +112,7 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept={ACCEPTED_TYPES.join(',')}
             onChange={handleImageUpload}
             className="peer sr-only"
             id="image-upload"
@@ -114,6 +132,9 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
             <UploadIcon />
             <span className="mt-2 text-center text-sm text-zinc-600">
               Click to upload or drop an image here
+            </span>
+            <span className="mt-1 text-center text-xs text-zinc-500">
+              PNG, JPEG or GIF, up to {MAX_SIZE_MB} MB
             </span>
           </label>
         </div>
