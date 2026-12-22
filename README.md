@@ -197,7 +197,8 @@ multi-docs-demo/
 │   │   └── globals.css           # Global styles
 │   ├── components/
 │   │   ├── DocumentConverter.tsx # Client state and export request
-│   │   ├── MarkdownEditor.tsx    # Textarea and export buttons
+│   │   ├── MarkdownEditor.tsx    # Textarea, export, clear and reset
+│   │   ├── ConfirmDialog.tsx     # Dialog for destructive actions
 │   │   ├── StyleControls.tsx     # Font select and color pickers
 │   │   ├── ColorField.tsx        # Color picker and hex input
 │   │   ├── ImageUpload.tsx       # Image input and preview
@@ -290,6 +291,8 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 4. (Optional) Upload an image and add `[IMAGE_PLACEHOLDER]` where you want it
 5. Click **Export PDF** or **Export DOCX**
 6. The file downloads automatically
+
+Keyboard: `Ctrl+Enter` exports a PDF and `Ctrl+Shift+Enter` a DOCX (`⌘` instead of `Ctrl` on macOS).
 
 ## Limitations
 

@@ -1,11 +1,48 @@
 import { ExportFormat } from '@/types';
-import { useId } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { ConfirmDialog } from './ConfirmDialog';
 import { DocIcon } from './icons/DocIcon';
 import { PDFIcon } from './icons/PDFIcon';
 import { Spinner } from './icons/Spinner';
 
+const REPLACE_ACTIONS = {
+  clear: {
+    title: 'Clear the editor?',
+    description:
+      'This deletes your text. You cannot undo it, and an export does not keep the markdown.',
+    confirmLabel: 'Clear text',
+  },
+  reset: {
+    title: 'Reset to the sample?',
+    description:
+      'This replaces your text with the sample document. You cannot undo it, and an export does not keep the markdown.',
+    confirmLabel: 'Replace text',
+  },
+};
+
+const subscribeToNothing = () => () => {};
+
+function useModifierKeyLabel() {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl'),
+    () => 'Ctrl'
+  );
+}
+
+type ReplaceAction = keyof typeof REPLACE_ACTIONS;
+
 interface MarkdownEditorProps {
   markdown: string;
+  sampleMarkdown: string;
+  hasUnsavedChanges: boolean;
   onMarkdownChange: (markdown: string) => void;
   loading: ExportFormat | null;
   error: string | null;
@@ -15,6 +52,8 @@ interface MarkdownEditorProps {
 
 export function MarkdownEditor({
   markdown,
+  sampleMarkdown,
+  hasUnsavedChanges,
   onMarkdownChange,
   loading,
   error,
@@ -22,6 +61,47 @@ export function MarkdownEditor({
   onExport,
 }: MarkdownEditorProps) {
   const textareaId = useId();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [replaceAction, setReplaceAction] = useState<ReplaceAction>('clear');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const modifierKey = useModifierKeyLabel();
+
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const isShortcut =
+      event.key === 'Enter' &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.isComposing;
+    if (!isShortcut || confirmOpen) return;
+
+    event.preventDefault();
+    if (loading !== null || event.repeat) return;
+
+    onExport(event.shiftKey ? 'docx' : 'pdf');
+  });
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => handleShortcut(event);
+
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
+  function replaceText(action: ReplaceAction) {
+    onMarkdownChange(action === 'clear' ? '' : sampleMarkdown);
+  }
+
+  function requestReplace(action: ReplaceAction) {
+    if (hasUnsavedChanges) {
+      setReplaceAction(action);
+      setConfirmOpen(true);
+      return;
+    }
+
+    replaceText(action);
+    textareaRef.current?.focus();
+  }
 
   return (
     <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
@@ -36,6 +116,7 @@ export function MarkdownEditor({
           <div className="flex gap-3">
             <button
               onClick={() => onExport('pdf')}
+              aria-keyshortcuts="Control+Enter Meta+Enter"
               disabled={loading !== null}
               className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -44,6 +125,7 @@ export function MarkdownEditor({
             </button>
             <button
               onClick={() => onExport('docx')}
+              aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
               disabled={loading !== null}
               className="inline-flex items-center gap-2 rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -73,12 +155,48 @@ export function MarkdownEditor({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => requestReplace('clear')}
+          disabled={markdown === ''}
+          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          onClick={() => requestReplace('reset')}
+          disabled={markdown === sampleMarkdown}
+          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Reset to sample
+        </button>
+        <p className="ml-auto flex flex-wrap gap-x-3 px-2 py-1.5 text-xs text-zinc-600 pointer-coarse:hidden">
+          <span>
+            PDF: <kbd className="font-sans">{modifierKey}+Enter</kbd>
+          </span>
+          <span>
+            DOCX: <kbd className="font-sans">{modifierKey}+Shift+Enter</kbd>
+          </span>
+        </p>
+      </div>
+
       <textarea
+        ref={textareaRef}
         id={textareaId}
         value={markdown}
         onChange={e => onMarkdownChange(e.target.value)}
         className="block h-[300px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 lg:h-[500px]"
         placeholder="Enter your markdown here..."
+      />
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        {...REPLACE_ACTIONS[replaceAction]}
+        onConfirm={() => replaceText(replaceAction)}
+        confirmFocusRef={textareaRef}
       />
     </div>
   );
