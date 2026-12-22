@@ -148,6 +148,8 @@ sequenceDiagram
 brew install pandoc wkhtmltopdf
 ```
 
+PDFs exported on macOS use Helvetica instead of the selected font, see [Troubleshooting](#fonts-not-rendering-in-pdf).
+
 **Ubuntu/Debian:**
 
 ```bash
@@ -302,14 +304,16 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 ## Docker Deployment
 
 ```dockerfile
-FROM node:20-alpine
+FROM node:24-bookworm-slim
 
-# Install system dependencies
-RUN apk add --no-cache \
-    pandoc \
-    wkhtmltopdf \
-    fontconfig \
-    ttf-freefont
+# Install system dependencies. The wkhtmltox package is built with patched Qt,
+# which embeds the selected fonts in the PDF.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl fonts-freefont-ttf pandoc \
+    && curl -fsSL -o /tmp/wkhtmltox.deb "https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.bookworm_$(dpkg --print-architecture).deb" \
+    && apt-get install -y --no-install-recommends /tmp/wkhtmltox.deb \
+    && rm -rf /tmp/wkhtmltox.deb /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -335,6 +339,8 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 ### Fonts not rendering in PDF
 
+- On current macOS versions wkhtmltopdf 0.12.6 renders every font as Helvetica, including installed ones. No newer macOS build exists. Run the app in Docker (see above) to get the selected font
+- The `wkhtmltopdf` package from Debian and Ubuntu draws the selected font as outlines, so the text cannot be selected. The package used in the Dockerfile embeds the font
 - Ensure the server has network access to `fonts.googleapis.com` and `fonts.gstatic.com`
 - Verify the font name matches exactly (case-sensitive)
 
