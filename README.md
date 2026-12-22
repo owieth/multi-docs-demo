@@ -102,17 +102,15 @@ sequenceDiagram
 
 ### PDF Generation
 
-1. **Fetch Google Font CSS** - The selected font's CSS is fetched from Google Fonts API with font weights 400-700
+1. **Fetch Google Font CSS** - The selected font's CSS is fetched from Google Fonts API with font weights 400-700, and the font files are embedded as data URIs
 2. **Generate HTML Template** - A complete HTML document is generated with embedded CSS styles:
    - Font family applied to all text elements
    - Primary color for H1 headings
    - Secondary color for H2/H3 headings
    - Code blocks, blockquotes, tables styling
-3. **Process Markdown** - Image placeholders are replaced with base64 data URIs
+3. **Process Markdown** - Image placeholders are replaced with base64 data URIs, and a pandoc filter keeps only self-contained content
 4. **Convert with Pandoc** - Uses wkhtmltopdf as the PDF engine with options:
-   - `--enable-local-file-access` for local resources
-   - `--no-stop-slow-scripts` for font loading
-   - `--javascript-delay 1000` to wait for fonts
+   - `--disable-local-file-access`, `--disable-javascript` and a closed `--proxy`, so the engine renders only what is in the document
    - Custom margins (25mm all sides)
 
 ### DOCX Generation
@@ -282,6 +280,8 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 
 ## Limitations
 
+- **Raw HTML in PDF**: HTML tags in the markdown are dropped (their text and `<br>` are kept)
+- **Linked Images in PDF**: Only uploaded or embedded (`data:`) images are rendered; images referenced by URL or path are replaced by their alt text
 - **Font Rendering**: Some complex fonts may not render identically between PDF and DOCX
 - **Tables**: Basic table support in DOCX; complex tables may need adjustment
 - **Code Highlighting**: Syntax highlighting not included (monospace only)
@@ -325,8 +325,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 ### Fonts not rendering in PDF
 
-- Ensure wkhtmltopdf has network access to fetch Google Fonts
-- Check that `--javascript-delay` is sufficient (increase if needed)
+- Ensure the server has network access to `fonts.googleapis.com` and `fonts.gstatic.com`
 - Verify the font name matches exactly (case-sensitive)
 
 ### DOCX colors not applying
