@@ -346,9 +346,10 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
-type ImageMap = Map<string, EmbeddedImage>;
+type ImageMap = Map<string, EmbeddedImage | null>;
 
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
+const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
 
 // Content area of the A4 page in pixels at 96 dpi, rounded down
 const MAX_IMAGE_WIDTH = 600;
@@ -396,7 +397,10 @@ async function loadImage(
     throw new Error('Not a PNG, JPEG, GIF or WebP image');
   }
 
-  const image = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS });
+  const image = sharp(source, {
+    failOn: 'error',
+    limitInputPixels: MAX_INPUT_PIXELS,
+  });
   const { format, orientation = 1, autoOrient } = await image.metadata();
   const { width, height } = autoOrient;
 
@@ -413,7 +417,10 @@ async function loadImage(
   };
 
   const type = EMBEDDABLE_TYPES[format];
-  if (type && orientation === 1) return { data: source, type, ...size };
+  if (type && orientation === 1) {
+    await image.stats(); // Decodes every pixel, so truncated files throw
+    return { data: source, type, ...size };
+  }
 
   // DOCX cannot hold formats such as WebP, and viewers may ignore EXIF rotation
   const upright = image.autoOrient();
@@ -426,7 +433,7 @@ async function loadImage(
     : { data: await upright.png().toBuffer(), type: 'png', ...size };
 }
 
-// Load embeddable images, keyed by placeholder or data URI
+// Load images, keyed by placeholder or data URI, with null for failures
 async function loadImages(
   tokens: TokensList,
   uploadedImage: ConvertOptions['image']
@@ -441,14 +448,17 @@ async function loadImages(
     if (base64) sources.set(token.href, base64);
   });
 
-  const images: ImageMap = new Map();
+  const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
   for (const [key, base64] of sources) {
-    if (budget.pixels < MIN_IMAGE_COST) break;
+    if (budget.pixels < MIN_IMAGE_COST) {
+      console.error('Too many images for one DOCX, skipping the rest');
+      break;
+    }
     try {
       images.set(key, await loadImage(Buffer.from(base64, 'base64'), budget));
-    } catch {
-      // Skip image if it fails
+    } catch (error) {
+      console.error('Could not embed image in DOCX:', error);
     }
   }
   return images;
@@ -492,15 +502,23 @@ export function parseInlineTokens(
     );
   };
 
+  const pushImage = (image: EmbeddedImage | null) => {
+    if (image) {
+      runs.push(createImageRun(image));
+    } else {
+      pushText(IMAGE_FAILED_TEXT);
+    }
+  };
+
   for (const token of tokens) {
     if (token.type === 'text') {
       const uploadedImage = images.get(IMAGE_PLACEHOLDER);
-      const parts = uploadedImage
-        ? token.text.split(IMAGE_PLACEHOLDER)
-        : [token.text];
+      const parts =
+        uploadedImage !== undefined
+          ? token.text.split(IMAGE_PLACEHOLDER)
+          : [token.text];
       parts.forEach((part: string, index: number) => {
-        if (index > 0 && uploadedImage)
-          runs.push(createImageRun(uploadedImage));
+        if (index > 0 && uploadedImage !== undefined) pushImage(uploadedImage);
         pushText(part);
       });
     } else if (token.type === 'escape') {
@@ -511,8 +529,8 @@ export function parseInlineTokens(
       pushText((token as Tokens.Checkbox).checked ? '☑ ' : '☐ ');
     } else if (token.type === 'image') {
       const image = images.get(token.href);
-      if (image) {
-        runs.push(createImageRun(image));
+      if (image !== undefined) {
+        pushImage(image);
       } else {
         pushText(token.text);
       }

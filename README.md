@@ -356,6 +356,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 - Verify the image is properly base64-encoded
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
+- In DOCX, `[Image could not be embedded]` marks an image that is corrupt or not allowed; the server log has the reason
 - The upload accepts PNG, JPEG and GIF images of up to 3.5 MB
 - DOCX embeds PNG, JPEG, GIF and WebP; it does not embed other formats, images over 25 megapixels, or more than 100 megapixels per document, where every image counts as at least one
 

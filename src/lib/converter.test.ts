@@ -3,7 +3,7 @@ import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   convertToDocx,
   hexToDocxColor,
@@ -264,6 +264,32 @@ describe('DOCX images', () => {
   });
 
   it.each([
+    { name: 'empty', corrupt: () => Buffer.alloc(0) },
+    { name: 'non-image', corrupt: () => Buffer.from('not an image') },
+    {
+      name: 'truncated',
+      corrupt: (png: Buffer) => png.subarray(0, png.length / 2),
+    },
+  ])('reports $name data instead of embedding it', async ({ corrupt }) => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const png = await solidImage(200, 200).png().toBuffer();
+
+    const paragraphs = await renderDocx('Before\n\n[IMAGE_PLACEHOLDER]', {
+      image: {
+        base64: corrupt(png).toString('base64'),
+        mimeType: 'image/png',
+      },
+    });
+
+    expect(paragraphs).toMatchObject([
+      { text: 'Before' },
+      { text: '[Image could not be embedded]', hasImage: false },
+    ]);
+    expect(logError).toHaveBeenCalledOnce();
+    logError.mockRestore();
+  });
+
+  it.each([
     { name: 'SVG', source: async () => Buffer.from(SVG) },
     { name: 'nested SVG', source: async () => Buffer.from(NESTED_SVG) },
     { name: 'TIFF', source: () => solidImage(20, 10).tiff().toBuffer() },
@@ -271,14 +297,20 @@ describe('DOCX images', () => {
       name: 'oversized',
       source: () => solidImage(5001, 5000).png().toBuffer(),
     },
-  ])('does not embed $name images declared as PNG', async ({ source }) => {
+  ])('reports $name images declared as PNG', async ({ source }) => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const base64 = (await source()).toString('base64');
     const paragraphs = await renderDocx(
       `[IMAGE_PLACEHOLDER]\n\n![x](data:image/png;base64,${base64})`,
       { image: { base64, mimeType: 'image/png' } }
     );
 
-    expect(paragraphs.map(p => p.hasImage)).toEqual([false, false]);
+    expect(paragraphs).toMatchObject([
+      { text: '[Image could not be embedded]', hasImage: false },
+      { text: '[Image could not be embedded]', hasImage: false },
+    ]);
+    expect(logError).toHaveBeenCalledTimes(2);
+    logError.mockRestore();
   });
 
   it('blocks the SVG loader of sharp', async () => {
@@ -296,12 +328,16 @@ describe('DOCX images', () => {
       return `![x](data:image/png;base64,${data})`;
     }).join('\n\n');
 
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const paragraphs = await renderDocx(markdown);
 
     expect(paragraphs.map(p => p.hasImage)).toEqual([
       ...Array(limit).fill(true),
       false,
     ]);
+    expect(paragraphs.at(-1)?.text).toBe('[Image could not be embedded]');
+    expect(logError).toHaveBeenCalledOnce();
+    logError.mockRestore();
   });
 });
 
