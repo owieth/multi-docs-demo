@@ -349,6 +349,21 @@ const MAX_IMAGE_HEIGHT = 900;
 // Decoding needs memory for every pixel, however small the file is
 const MAX_INPUT_PIXELS = 25_000_000;
 
+// Shared by all images in a document. Small images cost time too, so each one
+// counts as at least MIN_IMAGE_COST pixels
+const MAX_DOCUMENT_PIXELS = 100_000_000;
+const MIN_IMAGE_COST = 1_000_000;
+
+// Even parsing an SVG can take seconds, so sharp must never see one
+sharp.block({ operation: ['VipsForeignLoadSvg'] });
+
+const IMAGE_SIGNATURES = [
+  /^\xff\xd8\xff/, // JPEG
+  /^\x89PNG\r\n\x1a\n/,
+  /^GIF8[79]a/,
+  /^RIFF[^]{4}WEBP/,
+];
+
 interface EmbeddedImage {
   data: Buffer;
   type: 'jpg' | 'png' | 'gif';
@@ -362,13 +377,27 @@ const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
   gif: 'gif',
 };
 
-async function loadImage(source: Buffer): Promise<EmbeddedImage> {
+async function loadImage(
+  source: Buffer,
+  budget: { pixels: number }
+): Promise<EmbeddedImage> {
+  budget.pixels -= MIN_IMAGE_COST;
+
+  const header = source.toString('latin1', 0, 12);
+  if (!IMAGE_SIGNATURES.some(signature => signature.test(header))) {
+    throw new Error('Not a PNG, JPEG, GIF or WebP image');
+  }
+
   const image = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS });
   const { format, orientation = 1, autoOrient } = await image.metadata();
-  // Rendering an SVG can take minutes, so stop before anything is drawn
-  if (format === 'svg') throw new Error('SVG images are not supported');
-
   const { width, height } = autoOrient;
+
+  const extraCost = Math.max(0, width * height - MIN_IMAGE_COST);
+  if (extraCost > budget.pixels) {
+    throw new Error('Too many image pixels in one document');
+  }
+  budget.pixels -= extraCost;
+
   const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
   const size = {
     width: Math.max(1, Math.round(width * scale)),
@@ -405,9 +434,11 @@ async function loadImages(
   });
 
   const images: ImageMap = new Map();
+  const budget = { pixels: MAX_DOCUMENT_PIXELS };
   for (const [key, base64] of sources) {
+    if (budget.pixels < MIN_IMAGE_COST) break;
     try {
-      images.set(key, await loadImage(Buffer.from(base64, 'base64')));
+      images.set(key, await loadImage(Buffer.from(base64, 'base64'), budget));
     } catch {
       // Skip image if it fails
     }

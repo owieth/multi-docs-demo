@@ -23,6 +23,12 @@ const PNG_BASE64 =
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"></svg>';
 
+// Each level multiplies the elements sharp would have to resolve
+const NESTED_SVG = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><path id="u0" d="M0 0h1v1z"/>${Array.from(
+  { length: 8 },
+  (_, i) => `<g id="u${i + 1}">${`<use xlink:href="#u${i}"/>`.repeat(6)}</g>`
+).join('')}</defs><use xlink:href="#u8"/></svg>`;
+
 const image: ConvertOptions['image'] = {
   base64: PNG_BASE64,
   mimeType: 'image/png',
@@ -259,6 +265,8 @@ describe('DOCX images', () => {
 
   it.each([
     { name: 'SVG', source: async () => Buffer.from(SVG) },
+    { name: 'nested SVG', source: async () => Buffer.from(NESTED_SVG) },
+    { name: 'TIFF', source: () => solidImage(20, 10).tiff().toBuffer() },
     {
       name: 'oversized',
       source: () => solidImage(5001, 5000).png().toBuffer(),
@@ -271,6 +279,29 @@ describe('DOCX images', () => {
     );
 
     expect(paragraphs.map(p => p.hasImage)).toEqual([false, false]);
+  });
+
+  it('blocks the SVG loader of sharp', async () => {
+    await expect(sharp(Buffer.from(SVG)).metadata()).rejects.toThrow();
+  });
+
+  it.each([
+    { name: '100 small images', side: 1, limit: 100 },
+    { name: '100 megapixels', side: 5000, limit: 4 },
+  ])('embeds at most $name per document', async ({ side, limit }) => {
+    const png = await solidImage(side, side).png().toBuffer();
+    // A trailing byte makes every image distinct
+    const markdown = Array.from({ length: limit + 1 }, (_, i) => {
+      const data = Buffer.concat([png, Buffer.from([i])]).toString('base64');
+      return `![x](data:image/png;base64,${data})`;
+    }).join('\n\n');
+
+    const paragraphs = await renderDocx(markdown);
+
+    expect(paragraphs.map(p => p.hasImage)).toEqual([
+      ...Array(limit).fill(true),
+      false,
+    ]);
   });
 });
 
