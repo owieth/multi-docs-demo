@@ -135,6 +135,28 @@ describe('POST /api/convert', () => {
     expect(convertToDocx).not.toHaveBeenCalled();
   });
 
+  it('rejects an image whose data does not match its type', async () => {
+    const response = await post({
+      ...validBody,
+      image: { mimeType: 'image/png', base64: 'aGVsbG8=' },
+    });
+
+    expect(response.status).toBe(400);
+    expect(convertToDocx).not.toHaveBeenCalled();
+  });
+
+  it('passes a valid image to the converter', async () => {
+    vi.mocked(convertToDocx).mockResolvedValue(Buffer.from('converted'));
+    const image = { mimeType: 'image/png', base64: 'iVBORw0KGgo=' };
+
+    const response = await post({ ...validBody, image });
+
+    expect(response.status).toBe(200);
+    expect(convertToDocx).toHaveBeenCalledWith(
+      expect.objectContaining({ image })
+    );
+  });
+
   it('returns 500 when the conversion fails', async () => {
     const consoleError = vi
       .spyOn(console, 'error')
