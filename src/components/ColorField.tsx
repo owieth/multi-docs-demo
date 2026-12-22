@@ -1,6 +1,5 @@
+import { HEX_COLOR } from '@/lib/constants';
 import { useState } from 'react';
-
-const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 interface ColorFieldProps {
   id: string;

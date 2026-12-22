@@ -1,9 +1,7 @@
-import { FONTS } from '@/lib/constants';
+import { FONTS, HEX_COLOR } from '@/lib/constants';
 import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
 import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
-
-const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 interface RequestBody {
   markdown: string;
