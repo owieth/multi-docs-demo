@@ -2,18 +2,13 @@
   "name": "multi-docs-temp",
   "version": "0.1.0",
   "private": true,
-  "pnpm": {
-    "overrides": {
-      "minimatch": "9.0.9",
-      "flatted": "^3.4.2",
-      "ajv": "^6.14.0"
-    }
-  },
+  "packageManager": "pnpm@10.29.3",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run",
     "prettier": "prettier --write --ignore-path .gitignore ."
   },
   "dependencies": {
@@ -30,9 +25,11 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
+    "jszip": "3.10.2",
+    "prettier": "^3.10.3",
+    "prettier-plugin-organize-imports": "^4.3.0",
     "tailwindcss": "^4",
     "typescript": "^6",
-    "prettier": "^3.10.3",
-    "prettier-plugin-organize-imports": "^4.3.0"
+    "vitest": "5.1.2"
   }
 }

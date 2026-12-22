@@ -1,0 +1,224 @@
+import { Document, Packer, Paragraph } from 'docx';
+import JSZip from 'jszip';
+import { marked, Tokens } from 'marked';
+import { describe, expect, it } from 'vitest';
+import {
+  convertToDocx,
+  hexToDocxColor,
+  parseInlineTokens,
+  type ConvertOptions,
+  type StyleConfig,
+} from './converter';
+
+const styles: StyleConfig = {
+  fontFamily: 'Lato',
+  primaryColor: '#112233',
+  secondaryColor: '#445566',
+};
+
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+const image: ConvertOptions['image'] = {
+  base64: PNG_BASE64,
+  mimeType: 'image/png',
+};
+
+function parseRun(xml: string) {
+  return {
+    text: xml.match(/<w:t[^>]*>([^<]*)<\/w:t>/)?.[1] ?? '',
+    bold: xml.includes('<w:b/>'),
+    italics: xml.includes('<w:i/>'),
+    font: xml.match(/<w:rFonts [^>]*w:ascii="([^"]*)"/)?.[1],
+    size: Number(xml.match(/<w:sz w:val="(\d+)"/)?.[1]),
+    color: xml.match(/<w:color w:val="([^"]*)"/)?.[1],
+  };
+}
+
+function parseParagraph(xml: string) {
+  const runs = (xml.match(/<w:r>[^]*?<\/w:r>/g) ?? []).map(parseRun);
+  return {
+    runs,
+    text: runs.map(run => run.text).join(''),
+    style: xml.match(/<w:pStyle w:val="([^"]*)"/)?.[1],
+    isListItem: xml.includes('<w:numPr>'),
+    hasImage: xml.includes('<w:drawing>'),
+  };
+}
+
+async function readParagraphs(docx: Buffer) {
+  const zip = await JSZip.loadAsync(docx);
+  const xml = await zip.file('word/document.xml')!.async('string');
+  return (xml.match(/<w:p>[^]*?<\/w:p>/g) ?? []).map(parseParagraph);
+}
+
+async function renderInline(markdown: string) {
+  const [paragraph] = marked.lexer(markdown) as Tokens.Paragraph[];
+  const children = parseInlineTokens(paragraph.tokens, styles, new Map());
+  const doc = new Document({
+    sections: [{ children: [new Paragraph({ children })] }],
+  });
+  const [rendered] = await readParagraphs(await Packer.toBuffer(doc));
+  return rendered.runs;
+}
+
+async function renderDocx(
+  markdown: string,
+  options: Partial<ConvertOptions> = {}
+) {
+  return readParagraphs(await convertToDocx({ markdown, styles, ...options }));
+}
+
+describe('hexToDocxColor', () => {
+  it('removes the leading hash', () => {
+    expect(hexToDocxColor('#1a2B3c')).toBe('1a2B3c');
+  });
+
+  it('keeps a color without a hash unchanged', () => {
+    expect(hexToDocxColor('1a2b3c')).toBe('1a2b3c');
+  });
+});
+
+describe('parseInlineTokens', () => {
+  it('returns no runs without tokens', () => {
+    expect(parseInlineTokens(undefined, styles, new Map())).toEqual([]);
+  });
+
+  it('renders plain text in the configured font at 11pt', async () => {
+    expect(await renderInline('plain')).toEqual([
+      {
+        text: 'plain',
+        bold: false,
+        italics: false,
+        font: 'Lato',
+        size: 22,
+        color: undefined,
+      },
+    ]);
+  });
+
+  it('applies bold and italics only to the marked text', async () => {
+    expect(await renderInline('a **b** *c*')).toMatchObject([
+      { text: 'a ', bold: false, italics: false },
+      { text: 'b', bold: true, italics: false },
+      { text: ' ', bold: false, italics: false },
+      { text: 'c', bold: false, italics: true },
+    ]);
+  });
+
+  it('combines nested bold and italics', async () => {
+    expect(await renderInline('**a *b***')).toMatchObject([
+      { text: 'a ', bold: true, italics: false },
+      { text: 'b', bold: true, italics: true },
+    ]);
+  });
+
+  it('renders inline code in a monospace font and keeps outer formatting', async () => {
+    expect(await renderInline('`a` **`b`**')).toMatchObject([
+      { text: 'a', font: 'Courier New', bold: false },
+      { text: ' ', font: 'Lato' },
+      { text: 'b', font: 'Courier New', bold: true },
+    ]);
+  });
+
+  it('keeps the text and formatting of links', async () => {
+    expect(
+      await renderInline('[go **now**](https://example.com)')
+    ).toMatchObject([
+      { text: 'go ', bold: false },
+      { text: 'now', bold: true },
+    ]);
+  });
+});
+
+describe('convertToDocx', () => {
+  it('styles headings by level', async () => {
+    const [h1, h2, h3] = await renderDocx('# One\n\n## Two\n\n### Three');
+
+    expect(h1).toMatchObject({
+      style: 'Heading1',
+      runs: [
+        { text: 'One', bold: true, font: 'Lato', size: 56, color: '112233' },
+      ],
+    });
+    expect(h2).toMatchObject({
+      style: 'Heading2',
+      runs: [
+        { text: 'Two', bold: true, font: 'Lato', size: 40, color: '445566' },
+      ],
+    });
+    expect(h3).toMatchObject({
+      style: 'Heading3',
+      runs: [
+        { text: 'Three', bold: true, font: 'Lato', size: 28, color: '445566' },
+      ],
+    });
+  });
+
+  it('keeps inline formatting in headings', async () => {
+    const [heading] = await renderDocx('# a **b** *c* `d`');
+
+    expect(heading.text).toBe('a b c d');
+    expect(
+      heading.runs.every(
+        run => run.bold && run.size === 56 && run.color === '112233'
+      )
+    ).toBe(true);
+    expect(heading.runs.find(run => run.text === 'c')?.italics).toBe(true);
+    expect(heading.runs.find(run => run.text === 'd')?.font).toBe(
+      'Courier New'
+    );
+  });
+
+  it('renders paragraphs in order with inline formatting', async () => {
+    const paragraphs = await renderDocx('First **bold**\n\nSecond');
+
+    expect(paragraphs.map(p => p.text)).toEqual(['First bold', 'Second']);
+    expect(paragraphs[0].runs[1]).toMatchObject({ text: 'bold', bold: true });
+  });
+
+  it('renders each item of a flat list as a list paragraph', async () => {
+    expect(await renderDocx('- one\n- two')).toMatchObject([
+      { text: 'one', isListItem: true },
+      { text: 'two', isListItem: true },
+    ]);
+  });
+
+  it('renders code blocks as one monospace paragraph per line', async () => {
+    const paragraphs = await renderDocx('```\nfirst\n\n  third\n```');
+
+    expect(paragraphs.map(p => p.text)).toEqual(['first', ' ', '  third']);
+    expect(paragraphs.every(p => p.runs[0].font === 'Courier New')).toBe(true);
+  });
+
+  it('renders blockquotes in italics', async () => {
+    expect(await renderDocx('> quoted')).toMatchObject([
+      { text: 'quoted', runs: [{ italics: true, font: 'Lato' }] },
+    ]);
+  });
+
+  it.each([
+    '![image](placeholder)',
+    '[IMAGE_PLACEHOLDER]',
+    '[image_placeholder]',
+  ])('removes %s when no image is given', async placeholder => {
+    const paragraphs = await renderDocx(`Before\n\n${placeholder}\n\nAfter`);
+
+    expect(paragraphs.map(p => p.text)).toEqual(['Before', 'After']);
+  });
+
+  it.each(['![image](placeholder)', '[IMAGE_PLACEHOLDER]'])(
+    'replaces %s with the given image',
+    async placeholder => {
+      const paragraphs = await renderDocx(`Before\n\n${placeholder}\n\nAfter`, {
+        image,
+      });
+
+      expect(paragraphs).toMatchObject([
+        { text: 'Before', hasImage: false },
+        { text: '', hasImage: true },
+        { text: 'After', hasImage: false },
+      ]);
+    }
+  );
+});
