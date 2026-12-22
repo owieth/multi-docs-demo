@@ -41,7 +41,9 @@ function Figure(el)
   local has_image = false
   pandoc.walk_block(el, { Image = function() has_image = true end })
   if not has_image then
-    return el.content
+    return el.content:map(function(block)
+      return block.t == 'Plain' and pandoc.Para(block.content) or block
+    end)
   end
   return strip_attributes(el)
 end
