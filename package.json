@@ -12,6 +12,7 @@
     "prettier": "prettier --write --ignore-path .gitignore ."
   },
   "dependencies": {
+    "@base-ui/react": "1.10.0",
     "docx": "^9.16.2",
     "marked": "^18.4.2",
     "next": "16.5.3",

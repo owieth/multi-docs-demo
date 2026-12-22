@@ -1,5 +1,5 @@
 import { StyleConfig } from '@/types';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import {
   AlignmentType,
   BorderStyle,
@@ -27,7 +27,7 @@ import sharp from 'sharp';
 import { promisify } from 'util';
 import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // The PDF engine only renders self-contained documents. Pandoc enables local
 // file access by default, so it has to be disabled explicitly, and the proxy
@@ -79,15 +79,25 @@ function processImagePlaceholders(
   );
 }
 
+const FONT_TIMEOUT_MS = 10_000;
+
+async function fetchOk(url: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    throw new Error(`${url} returned status ${response.status}`);
+  }
+  return response;
+}
+
 // Replace font file URLs with data URIs, the PDF engine has no network access
-async function embedFontFiles(css: string): Promise<string> {
+async function embedFontFiles(
+  css: string,
+  signal: AbortSignal
+): Promise<string> {
   const urls = new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)'"\s]+/g));
   const files = await Promise.all(
     [...urls].map(async url => {
-      const response = await fetch(url, { redirect: 'error' });
-      if (!response.ok) {
-        throw new Error(`Font file request failed: ${response.status}`);
-      }
+      const response = await fetchOk(url, { redirect: 'error', signal });
       const data = Buffer.from(await response.arrayBuffer());
       return {
         url,
@@ -106,23 +116,25 @@ async function embedFontFiles(css: string): Promise<string> {
 async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   const fontName = encodeURIComponent(fontFamily);
   const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
+  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, {
+    const response = await fetchOk(url, {
       headers: {
         // Use a user agent that gets TrueType files
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
+      signal,
     });
-    if (response.ok) {
-      return await embedFontFiles(await response.text());
-    }
-  } catch {
-    // Fallback if fetch fails
+    return await embedFontFiles(await response.text(), signal);
+  } catch (error) {
+    console.warn(
+      `Google Font "${fontFamily}" could not be loaded, using a fallback font:`,
+      error
+    );
+    return '';
   }
-
-  return '';
 }
 
 // "$" starts a variable or partial in pandoc templates
@@ -305,13 +317,15 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
 
     await writeFile(filterPath, SELF_CONTAINED_FILTER, 'utf-8');
 
-    const engineOptions = PDF_ENGINE_OPTIONS.map(
-      option => `--pdf-engine-opt=${option}`
-    ).join(' ');
-
-    await execAsync(
-      `pandoc "${inputPath}" --template="${templatePath}" --lua-filter="${filterPath}" --pdf-engine=wkhtmltopdf ${engineOptions} -o "${outputPath}"`
-    );
+    await execFileAsync('pandoc', [
+      inputPath,
+      `--template=${templatePath}`,
+      `--lua-filter=${filterPath}`,
+      '--pdf-engine=wkhtmltopdf',
+      ...PDF_ENGINE_OPTIONS.map(option => `--pdf-engine-opt=${option}`),
+      '-o',
+      outputPath,
+    ]);
 
     return await readFile(outputPath);
   } finally {
@@ -336,6 +350,21 @@ const MAX_IMAGE_HEIGHT = 900;
 // Decoding needs memory for every pixel, however small the file is
 const MAX_INPUT_PIXELS = 25_000_000;
 
+// Shared by all images in a document. Small images cost time too, so each one
+// counts as at least MIN_IMAGE_COST pixels
+const MAX_DOCUMENT_PIXELS = 100_000_000;
+const MIN_IMAGE_COST = 1_000_000;
+
+// Even parsing an SVG can take seconds, so sharp must never see one
+sharp.block({ operation: ['VipsForeignLoadSvg'] });
+
+const IMAGE_SIGNATURES = [
+  /^\xff\xd8\xff/, // JPEG
+  /^\x89PNG\r\n\x1a\n/,
+  /^GIF8[79]a/,
+  /^RIFF[^]{4}WEBP/,
+];
+
 interface EmbeddedImage {
   data: Buffer;
   type: 'jpg' | 'png' | 'gif';
@@ -349,16 +378,30 @@ const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
   gif: 'gif',
 };
 
-async function loadImage(source: Buffer): Promise<EmbeddedImage> {
+async function loadImage(
+  source: Buffer,
+  budget: { pixels: number }
+): Promise<EmbeddedImage> {
+  budget.pixels -= MIN_IMAGE_COST;
+
+  const header = source.toString('latin1', 0, 12);
+  if (!IMAGE_SIGNATURES.some(signature => signature.test(header))) {
+    throw new Error('Not a PNG, JPEG, GIF or WebP image');
+  }
+
   const image = sharp(source, {
     failOn: 'error',
     limitInputPixels: MAX_INPUT_PIXELS,
   });
   const { format, orientation = 1, autoOrient } = await image.metadata();
-  // Rendering an SVG can take minutes, so stop before anything is drawn
-  if (format === 'svg') throw new Error('SVG images are not supported');
-
   const { width, height } = autoOrient;
+
+  const extraCost = Math.max(0, width * height - MIN_IMAGE_COST);
+  if (extraCost > budget.pixels) {
+    throw new Error('Too many image pixels in one document');
+  }
+  budget.pixels -= extraCost;
+
   const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
   const size = {
     width: Math.max(1, Math.round(width * scale)),
@@ -397,13 +440,17 @@ async function loadImages(
     if (base64) sources.set(token.href, base64);
   });
 
-  const images: ImageMap = new Map();
+  const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
+  const budget = { pixels: MAX_DOCUMENT_PIXELS };
   for (const [key, base64] of sources) {
+    if (budget.pixels < MIN_IMAGE_COST) {
+      console.error('Too many images for one DOCX, skipping the rest');
+      break;
+    }
     try {
-      images.set(key, await loadImage(Buffer.from(base64, 'base64')));
+      images.set(key, await loadImage(Buffer.from(base64, 'base64'), budget));
     } catch (error) {
       console.error('Could not embed image in DOCX:', error);
-      images.set(key, null);
     }
   }
   return images;
