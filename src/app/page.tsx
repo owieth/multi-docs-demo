@@ -1,20 +1,7 @@
 'use client';
 
+import { FONTS } from '@/lib/constants';
 import { useRef, useState } from 'react';
-
-// Popular Google Fonts
-const FONTS = [
-  { name: 'Inter', value: 'Inter' },
-  { name: 'Roboto', value: 'Roboto' },
-  { name: 'Open Sans', value: 'Open Sans' },
-  { name: 'Lato', value: 'Lato' },
-  { name: 'Montserrat', value: 'Montserrat' },
-  { name: 'Poppins', value: 'Poppins' },
-  { name: 'Source Sans 3', value: 'Source Sans 3' },
-  { name: 'Nunito', value: 'Nunito' },
-  { name: 'Playfair Display', value: 'Playfair Display' },
-  { name: 'Merriweather', value: 'Merriweather' },
-];
 
 const SAMPLE_MARKDOWN = `# Document Title
 
@@ -200,8 +187,8 @@ export default function Home() {
                 className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
                 {FONTS.map(font => (
-                  <option key={font.value} value={font.value}>
-                    {font.name}
+                  <option key={font} value={font}>
+                    {font}
                   </option>
                 ))}
               </select>
