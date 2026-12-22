@@ -37,6 +37,29 @@ function hexToDocxColor(hex: string): string {
   return hex.replace('#', '');
 }
 
+// Replace font file URLs with data URIs, the PDF engine has no network access
+async function embedFontFiles(css: string): Promise<string> {
+  const urls = new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)'"\s]+/g));
+  const files = await Promise.all(
+    [...urls].map(async url => {
+      const response = await fetch(url, { redirect: 'error' });
+      if (!response.ok) {
+        throw new Error(`Font file request failed: ${response.status}`);
+      }
+      const data = Buffer.from(await response.arrayBuffer());
+      return {
+        url,
+        dataUri: `data:font/ttf;base64,${data.toString('base64')}`,
+      };
+    })
+  );
+
+  return files.reduce(
+    (result, { url, dataUri }) => result.replaceAll(url, dataUri),
+    css
+  );
+}
+
 // Fetch Google Font CSS and return it for embedding
 async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   const fontName = encodeURIComponent(fontFamily);
@@ -45,13 +68,13 @@ async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   try {
     const response = await fetch(url, {
       headers: {
-        // Use a user agent that gets woff2 format
+        // Use a user agent that gets TrueType files
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
     });
     if (response.ok) {
-      return await response.text();
+      return await embedFontFiles(await response.text());
     }
   } catch {
     // Fallback if fetch fails
