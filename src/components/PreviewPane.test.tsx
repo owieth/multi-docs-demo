@@ -8,7 +8,7 @@ const styles = {
   primaryColor: '#112233',
   secondaryColor: '#445566',
 };
-const NESTED_QUOTES = '>'.repeat(3000);
+const NESTED_QUOTES = '>'.repeat(20_000);
 const ERROR_TEXT = 'The preview could not be shown';
 
 let container: HTMLElement;
