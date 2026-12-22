@@ -1,0 +1,104 @@
+import { convertToDocx, convertToPdf } from '@/lib/converter';
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST } from './route';
+
+vi.mock('@/lib/converter', () => ({
+  convertToDocx: vi.fn(),
+  convertToPdf: vi.fn(),
+}));
+
+const validBody = {
+  markdown: '# Title',
+  format: 'docx',
+  styles: {
+    fontFamily: 'Inter',
+    primaryColor: '#112233',
+    secondaryColor: '#445566',
+  },
+};
+
+function post(body: unknown) {
+  return POST(
+    new NextRequest('http://localhost/api/convert', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe('POST /api/convert', () => {
+  it.each([
+    { name: 'missing markdown', body: { ...validBody, markdown: undefined } },
+    { name: 'empty markdown', body: { ...validBody, markdown: '' } },
+    { name: 'non-string markdown', body: { ...validBody, markdown: 42 } },
+    { name: 'missing format', body: { ...validBody, format: undefined } },
+    { name: 'unknown format', body: { ...validBody, format: 'html' } },
+    { name: 'missing styles', body: { ...validBody, styles: undefined } },
+    ...Object.keys(validBody.styles).map(key => ({
+      name: `missing ${key}`,
+      body: { ...validBody, styles: { ...validBody.styles, [key]: undefined } },
+    })),
+  ])('rejects $name without converting', async ({ body }) => {
+    const response = await post(body);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: expect.any(String) });
+    expect(convertToDocx).not.toHaveBeenCalled();
+    expect(convertToPdf).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      format: 'docx',
+      convert: convertToDocx,
+      unused: convertToPdf,
+      contentType:
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    },
+    {
+      format: 'pdf',
+      convert: convertToPdf,
+      unused: convertToDocx,
+      contentType: 'application/pdf',
+    },
+  ])(
+    'returns the converted $format as a download',
+    async ({ format, convert, unused, contentType }) => {
+      vi.mocked(convert).mockResolvedValue(Buffer.from('converted'));
+
+      const response = await post({ ...validBody, format });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toBe(contentType);
+      expect(response.headers.get('Content-Disposition')).toBe(
+        `attachment; filename="document.${format}"`
+      );
+      expect(await response.text()).toBe('converted');
+      expect(convert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          markdown: validBody.markdown,
+          styles: validBody.styles,
+        })
+      );
+      expect(unused).not.toHaveBeenCalled();
+    }
+  );
+
+  it('returns 500 when the conversion fails', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    vi.mocked(convertToDocx).mockRejectedValue(new Error('broken'));
+
+    const response = await post(validBody);
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error: expect.any(String) });
+    consoleError.mockRestore();
+  });
+});
