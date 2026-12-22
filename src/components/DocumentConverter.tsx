@@ -120,6 +120,8 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
           sampleMarkdown={SAMPLE_MARKDOWN}
           hasUnsavedChanges={hasUnsavedChanges}
           onMarkdownChange={setMarkdown}
+          styles={styles}
+          image={image}
           loading={loading}
           error={error}
           exported={exported}
