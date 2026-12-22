@@ -42,7 +42,7 @@ export interface ConvertOptions {
 }
 
 // Convert hex color to docx format (without #)
-function hexToDocxColor(hex: string): string {
+export function hexToDocxColor(hex: string): string {
   return hex.replace('#', '');
 }
 
@@ -313,7 +313,7 @@ function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
 }
 
 // Parse inline tokens to text and image runs
-function parseInlineTokens(
+export function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
   images: ImageMap,
