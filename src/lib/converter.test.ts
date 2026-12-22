@@ -289,14 +289,20 @@ describe('DOCX images', () => {
       name: 'oversized',
       source: () => solidImage(5001, 5000).png().toBuffer(),
     },
-  ])('does not embed $name images declared as PNG', async ({ source }) => {
+  ])('reports $name images declared as PNG', async ({ source }) => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const base64 = (await source()).toString('base64');
     const paragraphs = await renderDocx(
       `[IMAGE_PLACEHOLDER]\n\n![x](data:image/png;base64,${base64})`,
       { image: { base64, mimeType: 'image/png' } }
     );
 
-    expect(paragraphs.map(p => p.hasImage)).toEqual([false, false]);
+    expect(paragraphs).toMatchObject([
+      { text: '[Image could not be embedded]', hasImage: false },
+      { text: '[Image could not be embedded]', hasImage: false },
+    ]);
+    expect(logError).toHaveBeenCalledTimes(2);
+    logError.mockRestore();
   });
 });
 
