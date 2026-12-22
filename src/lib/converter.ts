@@ -60,6 +60,24 @@ export function hexToDocxColor(hex: string): string {
   return hex.replace('#', '');
 }
 
+// Replace every image placeholder, or remove them all when there is no image
+function processImagePlaceholders(
+  markdown: string,
+  replacement: string | undefined
+): string {
+  if (!replacement) {
+    return markdown.replace(
+      /(?:!\[image\]\(placeholder\)|\[IMAGE_PLACEHOLDER\])\n?/gi,
+      ''
+    );
+  }
+
+  return markdown.replace(
+    /!\[image\]\(placeholder\)|\[IMAGE_PLACEHOLDER\]/gi,
+    () => replacement
+  );
+}
+
 // Replace font file URLs with data URIs, the PDF engine has no network access
 async function embedFontFiles(css: string): Promise<string> {
   const urls = new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)'"\s]+/g));
@@ -273,27 +291,10 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const outputPath = join(workDir, 'output.pdf');
 
   try {
-    let processedMarkdown = markdown;
-    if (image) {
-      const imgMarkdown = `![image](data:${image.mimeType};base64,${image.base64})`;
-      processedMarkdown = markdown.replace(
-        /!\[image\]\(placeholder\)/gi,
-        imgMarkdown
-      );
-      processedMarkdown = processedMarkdown.replace(
-        /\[IMAGE_PLACEHOLDER\]/gi,
-        imgMarkdown
-      );
-    } else {
-      processedMarkdown = markdown.replace(
-        /!\[image\]\(placeholder\)\n?/gi,
-        ''
-      );
-      processedMarkdown = processedMarkdown.replace(
-        /\[IMAGE_PLACEHOLDER\]\n?/gi,
-        ''
-      );
-    }
+    const processedMarkdown = processImagePlaceholders(
+      markdown,
+      image && `![image](data:${image.mimeType};base64,${image.base64})`
+    );
 
     // Fetch Google Font CSS for embedding
     const fontCSS = await fetchGoogleFontCSS(styles.fontFamily);
@@ -682,20 +683,10 @@ function renderBlocks(
 export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
 
-  // Process markdown to handle image placeholder
-  let processedMarkdown = markdown;
-  if (!image) {
-    processedMarkdown = markdown.replace(/!\[image\]\(placeholder\)\n?/gi, '');
-    processedMarkdown = processedMarkdown.replace(
-      /\[IMAGE_PLACEHOLDER\]\n?/gi,
-      ''
-    );
-  } else {
-    processedMarkdown = markdown.replace(
-      /!\[image\]\(placeholder\)/gi,
-      '[IMAGE_PLACEHOLDER]'
-    );
-  }
+  const processedMarkdown = processImagePlaceholders(
+    markdown,
+    image && '[IMAGE_PLACEHOLDER]'
+  );
 
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);

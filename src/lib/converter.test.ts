@@ -354,18 +354,19 @@ describe('convertToDocx', () => {
     expect(paragraphs.map(p => p.text)).toEqual(['Before', 'After']);
   });
 
-  it.each(['![image](placeholder)', '[IMAGE_PLACEHOLDER]'])(
-    'replaces %s with the given image',
-    async placeholder => {
-      const paragraphs = await renderDocx(`Before\n\n${placeholder}\n\nAfter`, {
-        image,
-      });
+  it.each([
+    '![image](placeholder)',
+    '[IMAGE_PLACEHOLDER]',
+    '[image_placeholder]',
+  ])('replaces %s with the given image', async placeholder => {
+    const paragraphs = await renderDocx(`Before\n\n${placeholder}\n\nAfter`, {
+      image,
+    });
 
-      expect(paragraphs).toMatchObject([
-        { text: 'Before', hasImage: false },
-        { text: '', hasImage: true },
-        { text: 'After', hasImage: false },
-      ]);
-    }
-  );
+    expect(paragraphs).toMatchObject([
+      { text: 'Before', hasImage: false },
+      { text: '', hasImage: true },
+      { text: 'After', hasImage: false },
+    ]);
+  });
 });
