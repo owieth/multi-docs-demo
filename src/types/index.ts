@@ -8,6 +8,8 @@ export interface UploadedImage {
   base64: string;
   mimeType: string;
   preview: string;
+  name: string;
+  size: number;
 }
 
 export type ExportFormat = 'pdf' | 'docx';

@@ -3,6 +3,28 @@ import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { UploadIcon } from './icons/UploadIcon';
 
+// Formats that both the PDF and the DOCX export can show
+const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/gif'];
+// Base64 adds a third, and the API accepts requests of up to 5 MB
+const MAX_SIZE_MB = 3.5;
+
+function validateImage(file: File): string | null {
+  if (!ACCEPTED_TYPES.includes(file.type)) {
+    return `${file.name} is not a PNG, JPEG or GIF image.`;
+  }
+  if (file.size > MAX_SIZE_MB * 1024 * 1024) {
+    return `${file.name} is larger than ${MAX_SIZE_MB} MB.`;
+  }
+  return null;
+}
+
+function formatFileSize(bytes: number): string {
+  const kilobytes = bytes / 1024;
+  if (kilobytes < 1) return `${bytes} B`;
+  if (kilobytes < 1000) return `${Math.round(kilobytes)} KB`;
+  return `${(kilobytes / 1024).toFixed(1)} MB`;
+}
+
 interface ImageUploadProps {
   image: UploadedImage | null;
   onImageChange: (image: UploadedImage | null) => void;
@@ -41,7 +63,10 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
   }
 
   function readImage(file: File) {
-    setError(null);
+    const validationError = validateImage(file);
+    setError(validationError);
+    if (validationError) return;
+
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
@@ -50,6 +75,8 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
         base64,
         mimeType: file.type,
         preview: result,
+        name: file.name,
+        size: file.size,
       });
     };
     reader.onerror = () => {
@@ -82,6 +109,12 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
             alt="Preview"
             className="h-32 w-full rounded-md border border-zinc-200 object-cover"
           />
+          <p className="flex justify-between gap-3 text-xs">
+            <span className="wrap-anywhere text-zinc-700">{image.name}</span>
+            <span className="shrink-0 text-zinc-500 tabular-nums">
+              {formatFileSize(image.size)}
+            </span>
+          </p>
           <button
             onClick={removeImage}
             className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
@@ -94,7 +127,7 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept={ACCEPTED_TYPES.join(',')}
             onChange={handleImageUpload}
             className="peer sr-only"
             id="image-upload"
@@ -114,6 +147,9 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
             <UploadIcon />
             <span className="mt-2 text-center text-sm text-zinc-600">
               Click to upload or drop an image here
+            </span>
+            <span className="mt-1 text-center text-xs text-zinc-500">
+              PNG, JPEG or GIF, up to {MAX_SIZE_MB} MB
             </span>
           </label>
         </div>
