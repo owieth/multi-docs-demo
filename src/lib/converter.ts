@@ -82,15 +82,25 @@ function processImagePlaceholders(
   );
 }
 
+const FONT_TIMEOUT_MS = 10_000;
+
+async function fetchOk(url: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    throw new Error(`${url} returned status ${response.status}`);
+  }
+  return response;
+}
+
 // Replace font file URLs with data URIs, the PDF engine has no network access
-async function embedFontFiles(css: string): Promise<string> {
+async function embedFontFiles(
+  css: string,
+  signal: AbortSignal
+): Promise<string> {
   const urls = new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)'"\s]+/g));
   const files = await Promise.all(
     [...urls].map(async url => {
-      const response = await fetch(url, { redirect: 'error' });
-      if (!response.ok) {
-        throw new Error(`Font file request failed: ${response.status}`);
-      }
+      const response = await fetchOk(url, { redirect: 'error', signal });
       const data = Buffer.from(await response.arrayBuffer());
       return {
         url,
@@ -109,23 +119,25 @@ async function embedFontFiles(css: string): Promise<string> {
 async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   const fontName = encodeURIComponent(fontFamily);
   const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
+  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, {
+    const response = await fetchOk(url, {
       headers: {
         // Use a user agent that gets TrueType files
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
+      signal,
     });
-    if (response.ok) {
-      return await embedFontFiles(await response.text());
-    }
-  } catch {
-    // Fallback if fetch fails
+    return await embedFontFiles(await response.text(), signal);
+  } catch (error) {
+    console.warn(
+      `Google Font "${fontFamily}" could not be loaded, using a fallback font:`,
+      error
+    );
+    return '';
   }
-
-  return '';
 }
 
 // "$" starts a variable or partial in pandoc templates
