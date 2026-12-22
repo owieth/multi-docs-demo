@@ -10,7 +10,6 @@ import {
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { convertToPdf } from './converter';
 import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 vi.mock('child_process', async importOriginal => ({
@@ -33,6 +32,7 @@ interface PandocRun {
   outputPath: string;
 }
 
+let convertToPdf: typeof import('./converter').convertToPdf;
 let runs: PandocRun[];
 let failure: Error | null;
 
@@ -40,7 +40,9 @@ function readOption(command: string, pattern: RegExp) {
   return command.match(pattern)![1];
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules(); // Start with an empty font cache
+  ({ convertToPdf } = await import('./converter'));
   runs = [];
   failure = null;
   vi.mocked(exec).mockImplementation(((
@@ -152,6 +154,31 @@ describe('convertToPdf', () => {
     expect(pdf.toString()).toBe('pdf');
     expect(abortTimeout).toHaveBeenCalledWith(10_000);
     expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('loads each font once, also for parallel exports', async () => {
+    const lato = { markdown: 'text', styles };
+    await Promise.all([convertToPdf(lato), convertToPdf(lato)]);
+    await convertToPdf(lato);
+    expect(fetch).toHaveBeenCalledTimes(2); // CSS and font file
+
+    await convertToPdf({ ...lato, styles: { ...styles, fontFamily: 'Inter' } });
+    expect(fetch).toHaveBeenCalledTimes(4);
+
+    for (const { template } of runs) {
+      expect(template).toContain('data:font/ttf;base64,');
+    }
+  });
+
+  it('tries again after a failed font request', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+
+    await convertToPdf({ markdown: 'text', styles });
+    await convertToPdf({ markdown: 'text', styles });
+
+    expect(runs[0].template).not.toContain('@font-face');
+    expect(runs[1].template).toContain('@font-face');
   });
 
   it('uses a separate directory for exports in the same millisecond', async () => {
