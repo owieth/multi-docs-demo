@@ -1,4 +1,4 @@
-import { ExportFormat } from '@/types';
+import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
 import {
   useEffect,
   useEffectEvent,
@@ -7,10 +7,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocIcon } from './icons/DocIcon';
 import { PDFIcon } from './icons/PDFIcon';
 import { Spinner } from './icons/Spinner';
+import { PreviewPane } from './PreviewPane';
 
 const REPLACE_ACTIONS = {
   clear: {
@@ -44,6 +46,8 @@ interface MarkdownEditorProps {
   sampleMarkdown: string;
   hasUnsavedChanges: boolean;
   onMarkdownChange: (markdown: string) => void;
+  styles: StyleConfig;
+  image: UploadedImage | null;
   loading: ExportFormat | null;
   error: string | null;
   exported: ExportFormat | null;
@@ -55,6 +59,8 @@ export function MarkdownEditor({
   sampleMarkdown,
   hasUnsavedChanges,
   onMarkdownChange,
+  styles,
+  image,
   loading,
   error,
   exported,
@@ -64,6 +70,7 @@ export function MarkdownEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [replaceAction, setReplaceAction] = useState<ReplaceAction>('clear');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
 
   const modifierKey = useModifierKeyLabel();
 
@@ -89,6 +96,10 @@ export function MarkdownEditor({
   }, []);
 
   function replaceText(action: ReplaceAction) {
+    // On small screens the preview hides the textarea, which gets focus next
+    if (textareaRef.current?.offsetParent === null) {
+      flushSync(() => setShowPreview(false));
+    }
     onMarkdownChange(action === 'clear' ? '' : sampleMarkdown);
   }
 
@@ -104,7 +115,7 @@ export function MarkdownEditor({
   }
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
+    <div className="min-w-0 rounded-lg border border-zinc-200 bg-white shadow-sm">
       <div className="border-b border-zinc-200 p-4">
         <div className="flex items-center justify-between">
           <label
@@ -172,6 +183,14 @@ export function MarkdownEditor({
         >
           Reset to sample
         </button>
+        <button
+          type="button"
+          aria-pressed={showPreview}
+          onClick={() => setShowPreview(!showPreview)}
+          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 aria-pressed:bg-zinc-200"
+        >
+          Preview
+        </button>
         <p className="ml-auto flex flex-wrap gap-x-3 px-2 py-1.5 text-xs text-zinc-600 pointer-coarse:hidden">
           <span>
             PDF: <kbd className="font-sans">{modifierKey}+Enter</kbd>
@@ -182,14 +201,29 @@ export function MarkdownEditor({
         </p>
       </div>
 
-      <textarea
-        ref={textareaRef}
-        id={textareaId}
-        value={markdown}
-        onChange={e => onMarkdownChange(e.target.value)}
-        className="block h-[300px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 lg:h-[500px]"
-        placeholder="Enter your markdown here..."
-      />
+      <div
+        data-preview={showPreview || undefined}
+        className="group data-preview:md:grid data-preview:md:grid-cols-2"
+      >
+        <textarea
+          ref={textareaRef}
+          id={textareaId}
+          value={markdown}
+          onChange={e => onMarkdownChange(e.target.value)}
+          className="block h-[300px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 group-data-preview:max-md:hidden lg:h-[500px]"
+          placeholder="Enter your markdown here..."
+        />
+
+        {showPreview && (
+          <section
+            aria-label="Preview"
+            tabIndex={0}
+            className="h-[60dvh] overflow-auto rounded-b-lg p-4 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-hidden focus-visible:ring-inset md:h-0 md:min-h-full md:border-l md:border-zinc-200"
+          >
+            <PreviewPane markdown={markdown} styles={styles} image={image} />
+          </section>
+        )}
+      </div>
 
       <ConfirmDialog
         open={confirmOpen}
