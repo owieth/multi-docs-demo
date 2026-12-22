@@ -24,7 +24,7 @@ A Next.js proof-of-concept application that converts Markdown documents to both 
 ```mermaid
 flowchart TB
     subgraph Frontend["Frontend (Next.js)"]
-        subgraph UI["page.tsx"]
+        subgraph UI["DocumentConverter.tsx"]
             Editor["Markdown Editor<br/>(textarea)"]
             Styles["Style Controls<br/>• Font Select<br/>• Color Pickers"]
             Image["Image Upload<br/>(base64 encode)"]
@@ -70,7 +70,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as Frontend (page.tsx)
+    participant UI as Frontend (DocumentConverter.tsx)
     participant API as API Route
     participant Conv as Converter
     participant Ext as External Tools
@@ -102,17 +102,15 @@ sequenceDiagram
 
 ### PDF Generation
 
-1. **Fetch Google Font CSS** - The selected font's CSS is fetched from Google Fonts API with font weights 400-700
+1. **Fetch Google Font CSS** - The selected font's CSS is fetched from Google Fonts API with font weights 400-700, and the font files are embedded as data URIs
 2. **Generate HTML Template** - A complete HTML document is generated with embedded CSS styles:
    - Font family applied to all text elements
    - Primary color for H1 headings
    - Secondary color for H2/H3 headings
    - Code blocks, blockquotes, tables styling
-3. **Process Markdown** - Image placeholders are replaced with base64 data URIs
+3. **Process Markdown** - Image placeholders are replaced with base64 data URIs, and a pandoc filter keeps only self-contained content
 4. **Convert with Pandoc** - Uses wkhtmltopdf as the PDF engine with options:
-   - `--enable-local-file-access` for local resources
-   - `--no-stop-slow-scripts` for font loading
-   - `--javascript-delay 1000` to wait for fonts
+   - `--disable-local-file-access`, `--disable-javascript` and a closed `--proxy`, so the engine renders only what is in the document
    - Custom margins (25mm all sides)
 
 ### DOCX Generation
@@ -194,10 +192,19 @@ multi-docs-demo/
 │   │   │   └── convert/
 │   │   │       └── route.ts      # POST endpoint for conversion
 │   │   ├── layout.tsx            # Root layout
-│   │   ├── page.tsx              # Main UI with editor
+│   │   ├── page.tsx              # Page shell and font list
 │   │   └── globals.css           # Global styles
-│   └── lib/
-│       └── converter.ts          # PDF/DOCX conversion logic
+│   ├── components/
+│   │   ├── DocumentConverter.tsx # Client state and export request
+│   │   ├── MarkdownEditor.tsx    # Textarea and export buttons
+│   │   ├── StyleControls.tsx     # Font select and color pickers
+│   │   ├── ImageUpload.tsx       # Image input and preview
+│   │   ├── StylePreview.tsx      # Live style preview
+│   │   └── icons/                # SVG icons
+│   ├── lib/
+│   │   └── converter.ts          # PDF/DOCX conversion logic
+│   └── types/
+│       └── index.ts              # Shared types
 ├── templates/
 │   └── pdf-template.html         # Legacy PDF template
 ├── package.json
@@ -282,6 +289,8 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 
 ## Limitations
 
+- **Raw HTML in PDF**: HTML tags in the markdown are dropped (their text and `<br>` are kept)
+- **Linked Images in PDF**: Only uploaded or embedded (`data:`) images are rendered; images referenced by URL or path are replaced by their alt text
 - **Font Rendering**: Some complex fonts may not render identically between PDF and DOCX
 - **Tables**: Basic table support in DOCX; complex tables may need adjustment
 - **Code Highlighting**: Syntax highlighting not included (monospace only)
@@ -326,8 +335,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 ### Fonts not rendering in PDF
 
-- Ensure wkhtmltopdf has network access to fetch Google Fonts
-- Check that `--javascript-delay` is sufficient (increase if needed)
+- Ensure the server has network access to `fonts.googleapis.com` and `fonts.gstatic.com`
 - Verify the font name matches exactly (case-sensitive)
 
 ### DOCX colors not applying

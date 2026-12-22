@@ -1,3 +1,4 @@
+import { StyleConfig } from '@/types';
 import { exec } from 'child_process';
 import {
   AlignmentType,
@@ -10,19 +11,32 @@ import {
   ShadingType,
   TextRun,
 } from 'docx';
-import { readFile, unlink, writeFile } from 'fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
+import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 const execAsync = promisify(exec);
 
-export interface StyleConfig {
-  fontFamily: string;
-  primaryColor: string; // H1 color
-  secondaryColor: string; // H2 color
-}
+// The PDF engine only renders self-contained documents. Pandoc enables local
+// file access by default, so it has to be disabled explicitly, and the proxy
+// points at a closed port so that no network request can leave the engine.
+const PDF_ENGINE_OPTIONS = [
+  '--disable-local-file-access',
+  '--disable-javascript',
+  '--proxy',
+  'http://127.0.0.1:1',
+  '--margin-top',
+  '25',
+  '--margin-bottom',
+  '25',
+  '--margin-left',
+  '25',
+  '--margin-right',
+  '25',
+];
 
 export interface ConvertOptions {
   markdown: string;
@@ -38,6 +52,29 @@ export function hexToDocxColor(hex: string): string {
   return hex.replace('#', '');
 }
 
+// Replace font file URLs with data URIs, the PDF engine has no network access
+async function embedFontFiles(css: string): Promise<string> {
+  const urls = new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)'"\s]+/g));
+  const files = await Promise.all(
+    [...urls].map(async url => {
+      const response = await fetch(url, { redirect: 'error' });
+      if (!response.ok) {
+        throw new Error(`Font file request failed: ${response.status}`);
+      }
+      const data = Buffer.from(await response.arrayBuffer());
+      return {
+        url,
+        dataUri: `data:font/ttf;base64,${data.toString('base64')}`,
+      };
+    })
+  );
+
+  return files.reduce(
+    (result, { url, dataUri }) => result.replaceAll(url, dataUri),
+    css
+  );
+}
+
 // Fetch Google Font CSS and return it for embedding
 async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   const fontName = encodeURIComponent(fontFamily);
@@ -46,13 +83,13 @@ async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   try {
     const response = await fetch(url, {
       headers: {
-        // Use a user agent that gets woff2 format
+        // Use a user agent that gets TrueType files
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
     });
     if (response.ok) {
-      return await response.text();
+      return await embedFontFiles(await response.text());
     }
   } catch {
     // Fallback if fetch fails
@@ -61,8 +98,13 @@ async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   return '';
 }
 
+// "$" starts a variable or partial in pandoc templates
+function escapeTemplateSyntax(value: string): string {
+  return value.replaceAll('$', '$$$$');
+}
+
 function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
-  return `<!DOCTYPE html>
+  const head = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -204,7 +246,9 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
     strong { font-weight: 600; }
     em { font-style: italic; }
   </style>
-</head>
+</head>`;
+
+  return `${escapeTemplateSyntax(head)}
 <body>
 $body$
 </body>
@@ -214,9 +258,11 @@ $body$
 export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
 
-  const inputPath = join(tmpdir(), `input-${Date.now()}.md`);
-  const templatePath = join(tmpdir(), `template-${Date.now()}.html`);
-  const outputPath = join(tmpdir(), `output-${Date.now()}.pdf`);
+  const workDir = await mkdtemp(join(tmpdir(), 'convert-'));
+  const inputPath = join(workDir, 'input.md');
+  const templatePath = join(workDir, 'template.html');
+  const filterPath = join(workDir, 'filter.lua');
+  const outputPath = join(workDir, 'output.pdf');
 
   try {
     let processedMarkdown = markdown;
@@ -247,17 +293,19 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
     await writeFile(inputPath, processedMarkdown, 'utf-8');
     await writeFile(templatePath, generateStyledHtml(fontCSS, styles), 'utf-8');
 
+    await writeFile(filterPath, SELF_CONTAINED_FILTER, 'utf-8');
+
+    const engineOptions = PDF_ENGINE_OPTIONS.map(
+      option => `--pdf-engine-opt=${option}`
+    ).join(' ');
+
     await execAsync(
-      `pandoc "${inputPath}" --template="${templatePath}" --pdf-engine=wkhtmltopdf --pdf-engine-opt=--enable-local-file-access --pdf-engine-opt=--no-stop-slow-scripts --pdf-engine-opt=--javascript-delay --pdf-engine-opt=1000 --pdf-engine-opt=--margin-top --pdf-engine-opt=25 --pdf-engine-opt=--margin-bottom --pdf-engine-opt=25 --pdf-engine-opt=--margin-left --pdf-engine-opt=25 --pdf-engine-opt=--margin-right --pdf-engine-opt=25 -o "${outputPath}"`
+      `pandoc "${inputPath}" --template="${templatePath}" --lua-filter="${filterPath}" --pdf-engine=wkhtmltopdf ${engineOptions} -o "${outputPath}"`
     );
 
     return await readFile(outputPath);
   } finally {
-    await Promise.allSettled([
-      unlink(inputPath),
-      unlink(templatePath),
-      unlink(outputPath),
-    ]);
+    await rm(workDir, { recursive: true, force: true });
   }
 }
 
