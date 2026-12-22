@@ -86,13 +86,17 @@ describe('renderMarkdownPreview', () => {
     expect(link?.rel).toBe('noopener noreferrer');
   });
 
-  it.each(['javascript:alert(1)', 'data:text/html,x', '/api/convert', '#top'])(
-    'does not link to %s',
-    href => {
-      const link = render(`<a href="${href}">text</a>`).querySelector('a');
+  it.each([
+    'javascript:alert(1)',
+    'http:javascript:1',
+    'https:example.com',
+    'data:text/html,x',
+    '/api/convert',
+    '#top',
+  ])('does not link to %s', href => {
+    const link = render(`<a href="${href}">text</a>`).querySelector('a');
 
-      expect(link?.textContent).toBe('text');
-      expect(link?.hasAttribute('href')).toBe(false);
-    }
-  );
+    expect(link?.textContent).toBe('text');
+    expect(link?.hasAttribute('href')).toBe(false);
+  });
 });

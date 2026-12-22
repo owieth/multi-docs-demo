@@ -51,7 +51,7 @@ export function renderMarkdownPreview(
   }
 
   for (const link of body.querySelectorAll('a')) {
-    if (/^(?:https?:|mailto:)/i.test(link.getAttribute('href') ?? '')) {
+    if (/^(?:https?:\/\/|mailto:)/i.test(link.getAttribute('href') ?? '')) {
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
     } else {
