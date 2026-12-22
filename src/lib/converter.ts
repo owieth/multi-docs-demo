@@ -6,6 +6,7 @@ import {
   ImageRun,
   INumberingOptions,
   IRunOptions,
+  ISpacingProperties,
   LevelFormat,
   Packer,
   Paragraph,
@@ -405,14 +406,17 @@ interface BlockContext {
   numbering: INumberingOptions['config'][number][];
   indent: number; // twips
   listLevel: number;
+  textOptions: InlineOptions;
+  paragraphSpacing: ISpacingProperties;
 }
 
+const QUOTE_INDENT = 480;
 const LIST_INDENT = 720;
 const LIST_MARKER_WIDTH = 360;
 const MAX_LIST_LEVEL = 8; // Word supports levels 0 to 8
 
 function renderList(list: Tokens.List, context: BlockContext): Paragraph[] {
-  const { styles, images, numbering, listLevel } = context;
+  const { styles, images, numbering, listLevel, textOptions } = context;
   const level = Math.min(listLevel, MAX_LIST_LEVEL);
   const indent =
     context.indent + (listLevel <= MAX_LIST_LEVEL ? LIST_INDENT : 0);
@@ -447,7 +451,8 @@ function renderList(list: Tokens.List, context: BlockContext): Paragraph[] {
         children: parseInlineTokens(
           [...checkbox, ...(inlineTokens ?? [])],
           styles,
-          images
+          images,
+          textOptions
         ),
         ...(list.ordered
           ? { numbering: { reference, level } }
@@ -461,7 +466,7 @@ function renderList(list: Tokens.List, context: BlockContext): Paragraph[] {
 }
 
 function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
-  const { styles, images } = context;
+  const { styles, images, textOptions, paragraphSpacing } = context;
   const indent = context.indent ? { left: context.indent } : undefined;
   const children: Paragraph[] = [];
 
@@ -479,6 +484,7 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
       children.push(
         new Paragraph({
           children: parseInlineTokens(heading.tokens, styles, images, {
+            ...textOptions,
             bold: true,
             size,
             color,
@@ -499,14 +505,14 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
 
       children.push(
         new Paragraph({
-          children: parseInlineTokens(para.tokens, styles, images),
+          children: parseInlineTokens(para.tokens, styles, images, textOptions),
           indent,
           ...(imageOnly
             ? {
                 alignment: AlignmentType.CENTER,
                 spacing: { before: 200, after: 200 },
               }
-            : { spacing: { after: 120, line: 360 } }), // 6pt after, 1.5 line height (240 * 1.5)
+            : { spacing: paragraphSpacing }),
         })
       );
     } else if (token.type === 'list') {
@@ -532,26 +538,14 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
         );
       }
     } else if (token.type === 'blockquote') {
-      const quote = token as Tokens.Blockquote;
-      for (const t of quote.tokens) {
-        if (t.type === 'paragraph') {
-          children.push(
-            new Paragraph({
-              children: [
-                new TextRun({
-                  text: (t as Tokens.Paragraph).text,
-                  italics: true,
-                  font: styles.fontFamily,
-                  size: 22,
-                  color: '4a4a4a',
-                }),
-              ],
-              indent: { left: 480 },
-              spacing: { before: 120, after: 120, line: 360 },
-            })
-          );
-        }
-      }
+      children.push(
+        ...renderBlocks((token as Tokens.Blockquote).tokens, {
+          ...context,
+          indent: context.indent + QUOTE_INDENT,
+          textOptions: { ...textOptions, italics: true, color: '4a4a4a' },
+          paragraphSpacing: { ...paragraphSpacing, before: 120 },
+        })
+      );
     }
   }
 
@@ -586,6 +580,8 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
     numbering,
     indent: 0,
     listLevel: 0,
+    textOptions: {},
+    paragraphSpacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
   });
 
   const doc = new Document({
