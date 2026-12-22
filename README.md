@@ -123,7 +123,7 @@ sequenceDiagram
    - Tables with column alignment, and horizontal rules
    - Code blocks with monospace font and shading
    - Blockquotes with italic styling
-   - Images with base64 data
+   - Images at their own proportions, scaled down to fit the page; other formats such as WebP are converted to PNG
 3. **Pack to Buffer** - Uses `Packer.toBuffer()` to generate the DOCX binary
 
 ## Tech Stack
@@ -357,6 +357,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 - Verify the image is properly base64-encoded
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
 - The upload accepts PNG, JPEG and GIF images of up to 3.5 MB
+- DOCX embeds PNG, JPEG, GIF and WebP; it does not embed other formats, images over 25 megapixels, or more than 100 megapixels per document, where every image counts as at least one
 
 ## Future Improvements
 

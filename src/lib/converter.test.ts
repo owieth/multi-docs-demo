@@ -2,6 +2,7 @@ import type { StyleConfig } from '@/types';
 import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
   convertToDocx,
@@ -18,6 +19,15 @@ const styles: StyleConfig = {
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"></svg>';
+
+// Each level multiplies the elements sharp would have to resolve
+const NESTED_SVG = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><path id="u0" d="M0 0h1v1z"/>${Array.from(
+  { length: 8 },
+  (_, i) => `<g id="u${i + 1}">${`<use xlink:href="#u${i}"/>`.repeat(6)}</g>`
+).join('')}</defs><use xlink:href="#u8"/></svg>`;
 
 const image: ConvertOptions['image'] = {
   base64: PNG_BASE64,
@@ -57,6 +67,27 @@ async function readParagraphs(docx: Buffer) {
   const zip = await JSZip.loadAsync(docx);
   const xml = await zip.file('word/document.xml')!.async('string');
   return (xml.match(/<w:p>[^]*?<\/w:p>/g) ?? []).map(parseParagraph);
+}
+
+function solidImage(width: number, height: number) {
+  return sharp({ create: { width, height, channels: 3, background: 'blue' } });
+}
+
+async function embedImage(data: Buffer) {
+  const docx = await convertToDocx({
+    markdown: '[IMAGE_PLACEHOLDER]',
+    styles,
+    image: { base64: data.toString('base64'), mimeType: 'image/png' },
+  });
+  const zip = await JSZip.loadAsync(docx);
+  const xml = await zip.file('word/document.xml')!.async('string');
+  const [, cx, cy] = xml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/) ?? [];
+  const [file] = zip.file(/^word\/media\//);
+  return {
+    size: [Number(cx) / 9525, Number(cy) / 9525], // EMU per pixel
+    extension: file?.name.split('.').pop(),
+    data: await file?.async('nodebuffer'),
+  };
 }
 
 async function renderInline(markdown: string) {
@@ -179,6 +210,98 @@ describe('DOCX images', () => {
     expect(
       await renderDocx(`a ![dot](data:image/png;base64,${PNG_BASE64})`)
     ).toMatchObject([{ text: 'a ', hasImage: true }]);
+  });
+
+  it.each([
+    { name: 'keeps small images', from: [80, 40], to: [80, 40] },
+    { name: 'fits wide images', from: [1200, 300], to: [600, 150] },
+    { name: 'fits tall images', from: [300, 1500], to: [180, 900] },
+  ])('$name in proportion', async ({ from: [width, height], to }) => {
+    const { size } = await embedImage(
+      await solidImage(width, height).png().toBuffer()
+    );
+
+    expect(size).toEqual(to);
+  });
+
+  it.each([
+    { format: 'png', extension: 'png' },
+    { format: 'jpeg', extension: 'jpg' },
+    { format: 'gif', extension: 'gif' },
+  ] as const)(
+    'embeds $format unchanged as $extension',
+    async ({ format, extension }) => {
+      const source = await solidImage(20, 10).toFormat(format).toBuffer();
+      const embedded = await embedImage(source);
+
+      expect(embedded.extension).toBe(extension);
+      expect(embedded.data?.equals(source)).toBe(true);
+    }
+  );
+
+  it('converts WebP to PNG', async () => {
+    const embedded = await embedImage(
+      await solidImage(20, 10).webp().toBuffer()
+    );
+
+    expect(embedded).toMatchObject({ extension: 'png', size: [20, 10] });
+    expect((await sharp(embedded.data).metadata()).format).toBe('png');
+  });
+
+  it('turns photos with EXIF rotation upright', async () => {
+    const embedded = await embedImage(
+      await solidImage(20, 10)
+        .withMetadata({ orientation: 6 })
+        .jpeg()
+        .toBuffer()
+    );
+
+    expect(embedded).toMatchObject({ extension: 'jpg', size: [10, 20] });
+    expect(await sharp(embedded.data).metadata()).toMatchObject({
+      width: 10,
+      height: 20,
+    });
+  });
+
+  it.each([
+    { name: 'SVG', source: async () => Buffer.from(SVG) },
+    { name: 'nested SVG', source: async () => Buffer.from(NESTED_SVG) },
+    { name: 'TIFF', source: () => solidImage(20, 10).tiff().toBuffer() },
+    {
+      name: 'oversized',
+      source: () => solidImage(5001, 5000).png().toBuffer(),
+    },
+  ])('does not embed $name images declared as PNG', async ({ source }) => {
+    const base64 = (await source()).toString('base64');
+    const paragraphs = await renderDocx(
+      `[IMAGE_PLACEHOLDER]\n\n![x](data:image/png;base64,${base64})`,
+      { image: { base64, mimeType: 'image/png' } }
+    );
+
+    expect(paragraphs.map(p => p.hasImage)).toEqual([false, false]);
+  });
+
+  it('blocks the SVG loader of sharp', async () => {
+    await expect(sharp(Buffer.from(SVG)).metadata()).rejects.toThrow();
+  });
+
+  it.each([
+    { name: '100 small images', side: 1, limit: 100 },
+    { name: '100 megapixels', side: 5000, limit: 4 },
+  ])('embeds at most $name per document', async ({ side, limit }) => {
+    const png = await solidImage(side, side).png().toBuffer();
+    // A trailing byte makes every image distinct
+    const markdown = Array.from({ length: limit + 1 }, (_, i) => {
+      const data = Buffer.concat([png, Buffer.from([i])]).toString('base64');
+      return `![x](data:image/png;base64,${data})`;
+    }).join('\n\n');
+
+    const paragraphs = await renderDocx(markdown);
+
+    expect(paragraphs.map(p => p.hasImage)).toEqual([
+      ...Array(limit).fill(true),
+      false,
+    ]);
   });
 });
 

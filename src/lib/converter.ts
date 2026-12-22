@@ -23,6 +23,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import sharp from 'sharp';
 import { promisify } from 'util';
 import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
@@ -345,36 +346,121 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
-type ImageMap = Map<string, Buffer>;
+type ImageMap = Map<string, EmbeddedImage>;
 
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 
-// Collect embeddable images, keyed by placeholder or data URI
-function collectImages(
+// Content area of the A4 page in pixels at 96 dpi, rounded down
+const MAX_IMAGE_WIDTH = 600;
+const MAX_IMAGE_HEIGHT = 900;
+
+// Decoding needs memory for every pixel, however small the file is
+const MAX_INPUT_PIXELS = 25_000_000;
+
+// Shared by all images in a document. Small images cost time too, so each one
+// counts as at least MIN_IMAGE_COST pixels
+const MAX_DOCUMENT_PIXELS = 100_000_000;
+const MIN_IMAGE_COST = 1_000_000;
+
+// Even parsing an SVG can take seconds, so sharp must never see one
+sharp.block({ operation: ['VipsForeignLoadSvg'] });
+
+const IMAGE_SIGNATURES = [
+  /^\xff\xd8\xff/, // JPEG
+  /^\x89PNG\r\n\x1a\n/,
+  /^GIF8[79]a/,
+  /^RIFF[^]{4}WEBP/,
+];
+
+interface EmbeddedImage {
+  data: Buffer;
+  type: 'jpg' | 'png' | 'gif';
+  width: number;
+  height: number;
+}
+
+const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
+  jpeg: 'jpg',
+  png: 'png',
+  gif: 'gif',
+};
+
+async function loadImage(
+  source: Buffer,
+  budget: { pixels: number }
+): Promise<EmbeddedImage> {
+  budget.pixels -= MIN_IMAGE_COST;
+
+  const header = source.toString('latin1', 0, 12);
+  if (!IMAGE_SIGNATURES.some(signature => signature.test(header))) {
+    throw new Error('Not a PNG, JPEG, GIF or WebP image');
+  }
+
+  const image = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS });
+  const { format, orientation = 1, autoOrient } = await image.metadata();
+  const { width, height } = autoOrient;
+
+  const extraCost = Math.max(0, width * height - MIN_IMAGE_COST);
+  if (extraCost > budget.pixels) {
+    throw new Error('Too many image pixels in one document');
+  }
+  budget.pixels -= extraCost;
+
+  const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
+  const size = {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+
+  const type = EMBEDDABLE_TYPES[format];
+  if (type && orientation === 1) return { data: source, type, ...size };
+
+  // DOCX cannot hold formats such as WebP, and viewers may ignore EXIF rotation
+  const upright = image.autoOrient();
+  return format === 'jpeg'
+    ? {
+        data: await upright.jpeg({ quality: 90 }).toBuffer(),
+        type: 'jpg',
+        ...size,
+      }
+    : { data: await upright.png().toBuffer(), type: 'png', ...size };
+}
+
+// Load embeddable images, keyed by placeholder or data URI
+async function loadImages(
   tokens: TokensList,
   uploadedImage: ConvertOptions['image']
-): ImageMap {
-  const images: ImageMap = new Map();
+): Promise<ImageMap> {
+  const sources = new Map<string, string>();
 
-  if (uploadedImage) {
-    images.set(IMAGE_PLACEHOLDER, Buffer.from(uploadedImage.base64, 'base64'));
-  }
+  if (uploadedImage) sources.set(IMAGE_PLACEHOLDER, uploadedImage.base64);
 
   marked.walkTokens(tokens, token => {
     if (token.type !== 'image') return;
     const base64 = /^data:image\/[^,]*;base64,(.+)$/i.exec(token.href)?.[1];
-    if (base64) images.set(token.href, Buffer.from(base64, 'base64'));
+    if (base64) sources.set(token.href, base64);
   });
 
+  const images: ImageMap = new Map();
+  const budget = { pixels: MAX_DOCUMENT_PIXELS };
+  for (const [key, base64] of sources) {
+    if (budget.pixels < MIN_IMAGE_COST) break;
+    try {
+      images.set(key, await loadImage(Buffer.from(base64, 'base64'), budget));
+    } catch {
+      // Skip image if it fails
+    }
+  }
   return images;
 }
 
-function createImageRun(data: Buffer): ImageRun {
-  return new ImageRun({
-    data,
-    transformation: { width: 400, height: 300 },
-    type: 'png',
-  });
+function createImageRun({
+  data,
+  type,
+  width,
+  height,
+}: EmbeddedImage): ImageRun {
+  return new ImageRun({ data, type, transformation: { width, height } });
 }
 
 function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
@@ -712,7 +798,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
-  const images = collectImages(tokens, image);
+  const images = await loadImages(tokens, image);
 
   const numbering: BlockContext['numbering'] = [];
   const children = renderBlocks(tokens, {
