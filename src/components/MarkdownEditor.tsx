@@ -1,4 +1,5 @@
 import { ExportFormat } from '@/types';
+import { useId } from 'react';
 import { DocIcon } from './icons/DocIcon';
 import { PDFIcon } from './icons/PDFIcon';
 import { Spinner } from './icons/Spinner';
@@ -16,13 +17,18 @@ export function MarkdownEditor({
   loading,
   onExport,
 }: MarkdownEditorProps) {
+  const textareaId = useId();
+
   return (
     <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
       <div className="border-b border-zinc-200 p-4">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-zinc-700">
+          <label
+            htmlFor={textareaId}
+            className="text-sm font-medium text-zinc-700"
+          >
             Markdown Editor
-          </span>
+          </label>
           <div className="flex gap-3">
             <button
               onClick={() => onExport('pdf')}
@@ -45,6 +51,7 @@ export function MarkdownEditor({
       </div>
 
       <textarea
+        id={textareaId}
         value={markdown}
         onChange={e => onMarkdownChange(e.target.value)}
         className="block h-[500px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
