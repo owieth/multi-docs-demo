@@ -288,6 +288,7 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 - **Page Breaks**: No explicit page break control
 - **Headers/Footers**: Not implemented in this POC
 - **Nested Lists**: Single-level lists only in DOCX
+- **Linked Images**: Images referenced by URL export as their alt text in DOCX
 
 ## Docker Deployment
 
