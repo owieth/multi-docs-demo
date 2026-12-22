@@ -1,6 +1,7 @@
 import { exec } from 'child_process';
 import {
   AlignmentType,
+  BorderStyle,
   Document,
   HeadingLevel,
   ImageRun,
@@ -410,6 +411,7 @@ interface BlockContext {
   paragraphSpacing: ISpacingProperties;
 }
 
+const RULE_BORDER = { style: BorderStyle.SINGLE, size: 6, color: 'dddddd' }; // 0.75pt
 const QUOTE_INDENT = 480;
 const LIST_INDENT = 720;
 const LIST_MARKER_WIDTH = 360;
@@ -537,6 +539,14 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
           })
         );
       }
+    } else if (token.type === 'hr') {
+      children.push(
+        new Paragraph({
+          border: { bottom: RULE_BORDER },
+          indent,
+          spacing: { before: 180, after: 360 },
+        })
+      );
     } else if (token.type === 'blockquote') {
       children.push(
         ...renderBlocks((token as Tokens.Blockquote).tokens, {
