@@ -199,6 +199,7 @@ multi-docs-demo/
 │   │   ├── DocumentConverter.tsx # Client state and export request
 │   │   ├── MarkdownEditor.tsx    # Textarea and export buttons
 │   │   ├── StyleControls.tsx     # Font select and color pickers
+│   │   ├── ColorField.tsx        # Color picker and hex input
 │   │   ├── ImageUpload.tsx       # Image input and preview
 │   │   ├── StylePreview.tsx      # Live style preview
 │   │   └── icons/                # SVG icons
