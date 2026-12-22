@@ -241,6 +241,7 @@ Converts markdown to PDF or DOCX format.
 
 - `200 OK` - Binary file (PDF or DOCX)
 - `400 Bad Request` - Missing required fields
+- `413 Payload Too Large` - Request body over 5 MB (an image of about 3.7 MB)
 - `500 Internal Server Error` - Conversion failed
 
 **Headers:**
