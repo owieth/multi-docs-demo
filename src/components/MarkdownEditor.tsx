@@ -1,0 +1,55 @@
+import { ExportFormat } from '@/types';
+import { DocIcon } from './icons/DocIcon';
+import { PDFIcon } from './icons/PDFIcon';
+import { Spinner } from './icons/Spinner';
+
+interface MarkdownEditorProps {
+  markdown: string;
+  onMarkdownChange: (markdown: string) => void;
+  loading: ExportFormat | null;
+  onExport: (format: ExportFormat) => void;
+}
+
+export function MarkdownEditor({
+  markdown,
+  onMarkdownChange,
+  loading,
+  onExport,
+}: MarkdownEditorProps) {
+  return (
+    <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
+      <div className="border-b border-zinc-200 p-4">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-medium text-zinc-700">
+            Markdown Editor
+          </span>
+          <div className="flex gap-3">
+            <button
+              onClick={() => onExport('pdf')}
+              disabled={loading !== null}
+              className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading === 'pdf' ? <Spinner /> : <PDFIcon />}
+              Export PDF
+            </button>
+            <button
+              onClick={() => onExport('docx')}
+              disabled={loading !== null}
+              className="inline-flex items-center gap-2 rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading === 'docx' ? <Spinner /> : <DocIcon />}
+              Export DOCX
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <textarea
+        value={markdown}
+        onChange={e => onMarkdownChange(e.target.value)}
+        className="block h-[500px] w-full resize-none p-4 font-mono text-sm text-zinc-800 focus:outline-none"
+        placeholder="Enter your markdown here..."
+      />
+    </div>
+  );
+}
