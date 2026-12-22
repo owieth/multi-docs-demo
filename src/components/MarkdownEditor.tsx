@@ -1,11 +1,31 @@
 import { ExportFormat } from '@/types';
-import { useId } from 'react';
+import { useId, useRef, useState } from 'react';
+import { ConfirmDialog } from './ConfirmDialog';
 import { DocIcon } from './icons/DocIcon';
 import { PDFIcon } from './icons/PDFIcon';
 import { Spinner } from './icons/Spinner';
 
+const REPLACE_ACTIONS = {
+  clear: {
+    title: 'Clear the editor?',
+    description:
+      'This deletes your text. You cannot undo it, and an export does not keep the markdown.',
+    confirmLabel: 'Clear text',
+  },
+  reset: {
+    title: 'Reset to the sample?',
+    description:
+      'This replaces your text with the sample document. You cannot undo it, and an export does not keep the markdown.',
+    confirmLabel: 'Replace text',
+  },
+};
+
+type ReplaceAction = keyof typeof REPLACE_ACTIONS;
+
 interface MarkdownEditorProps {
   markdown: string;
+  sampleMarkdown: string;
+  hasUnsavedChanges: boolean;
   onMarkdownChange: (markdown: string) => void;
   loading: ExportFormat | null;
   error: string | null;
@@ -15,6 +35,8 @@ interface MarkdownEditorProps {
 
 export function MarkdownEditor({
   markdown,
+  sampleMarkdown,
+  hasUnsavedChanges,
   onMarkdownChange,
   loading,
   error,
@@ -22,6 +44,24 @@ export function MarkdownEditor({
   onExport,
 }: MarkdownEditorProps) {
   const textareaId = useId();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [replaceAction, setReplaceAction] = useState<ReplaceAction>('clear');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  function replaceText(action: ReplaceAction) {
+    onMarkdownChange(action === 'clear' ? '' : sampleMarkdown);
+  }
+
+  function requestReplace(action: ReplaceAction) {
+    if (hasUnsavedChanges) {
+      setReplaceAction(action);
+      setConfirmOpen(true);
+      return;
+    }
+
+    replaceText(action);
+    textareaRef.current?.focus();
+  }
 
   return (
     <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
@@ -73,12 +113,40 @@ export function MarkdownEditor({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => requestReplace('clear')}
+          disabled={markdown === ''}
+          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          onClick={() => requestReplace('reset')}
+          disabled={markdown === sampleMarkdown}
+          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Reset to sample
+        </button>
+      </div>
+
       <textarea
+        ref={textareaRef}
         id={textareaId}
         value={markdown}
         onChange={e => onMarkdownChange(e.target.value)}
         className="block h-[500px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
         placeholder="Enter your markdown here..."
+      />
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        {...REPLACE_ACTIONS[replaceAction]}
+        onConfirm={() => replaceText(replaceAction)}
+        confirmFocusRef={textareaRef}
       />
     </div>
   );

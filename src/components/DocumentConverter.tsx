@@ -117,6 +117,8 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <MarkdownEditor
           markdown={markdown}
+          sampleMarkdown={SAMPLE_MARKDOWN}
+          hasUnsavedChanges={hasUnsavedChanges}
           onMarkdownChange={setMarkdown}
           loading={loading}
           error={error}

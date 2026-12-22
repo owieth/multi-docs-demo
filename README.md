@@ -198,7 +198,8 @@ multi-docs-demo/
 │   │   └── globals.css           # Global styles
 │   ├── components/
 │   │   ├── DocumentConverter.tsx # Client state and export request
-│   │   ├── MarkdownEditor.tsx    # Textarea and export buttons
+│   │   ├── MarkdownEditor.tsx    # Textarea, export, clear and reset
+│   │   ├── ConfirmDialog.tsx     # Dialog for destructive actions
 │   │   ├── StyleControls.tsx     # Font select and color pickers
 │   │   ├── ImageUpload.tsx       # Image input and preview
 │   │   ├── StylePreview.tsx      # Live style preview
