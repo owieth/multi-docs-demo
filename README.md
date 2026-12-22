@@ -10,7 +10,7 @@ A Next.js proof-of-concept application that converts Markdown documents to both 
 
 ## Features
 
-- Markdown editor with live preview
+- Markdown editor with optional live preview
 - Export to PDF and DOCX with matching styles
 - Google Fonts integration (10 popular fonts)
 - Custom colors for H1 (primary) and H2 (secondary) headings
@@ -137,6 +137,7 @@ sequenceDiagram
 | PDF Engine      | Pandoc + wkhtmltopdf    |
 | DOCX Engine     | docx (npm)              |
 | Markdown Parser | marked                  |
+| HTML Sanitiser  | DOMPurify               |
 | Fonts           | Google Fonts API        |
 
 ## Prerequisites
@@ -200,12 +201,14 @@ multi-docs-demo/
 │   │   ├── DocumentConverter.tsx # Client state and export request
 │   │   ├── MarkdownEditor.tsx    # Textarea, export, clear and reset
 │   │   ├── ConfirmDialog.tsx     # Dialog for destructive actions
+│   │   ├── MarkdownPreview.tsx   # Rendered markdown with the styles
 │   │   ├── StyleControls.tsx     # Font select and color pickers
 │   │   ├── ImageUpload.tsx       # Image input and preview
 │   │   ├── StylePreview.tsx      # Live style preview
 │   │   └── icons/                # SVG icons
 │   ├── lib/
-│   │   └── converter.ts          # PDF/DOCX conversion logic
+│   │   ├── converter.ts          # PDF/DOCX conversion logic
+│   │   └── markdownPreview.ts    # Markdown to sanitised HTML
 │   └── types/
 │       └── index.ts              # Shared types
 ├── templates/
