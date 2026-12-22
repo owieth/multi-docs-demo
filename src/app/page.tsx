@@ -1,18 +1,5 @@
 import { DocumentConverter } from '@/components/DocumentConverter';
-
-// Popular Google Fonts
-const FONTS = [
-  { name: 'Inter', value: 'Inter' },
-  { name: 'Roboto', value: 'Roboto' },
-  { name: 'Open Sans', value: 'Open Sans' },
-  { name: 'Lato', value: 'Lato' },
-  { name: 'Montserrat', value: 'Montserrat' },
-  { name: 'Poppins', value: 'Poppins' },
-  { name: 'Source Sans 3', value: 'Source Sans 3' },
-  { name: 'Nunito', value: 'Nunito' },
-  { name: 'Playfair Display', value: 'Playfair Display' },
-  { name: 'Merriweather', value: 'Merriweather' },
-];
+import { FONTS } from '@/lib/constants';
 
 export default function Home() {
   return (

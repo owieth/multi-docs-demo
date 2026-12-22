@@ -4,11 +4,6 @@ export interface StyleConfig {
   secondaryColor: string; // H2 color
 }
 
-export interface FontOption {
-  name: string;
-  value: string;
-}
-
 export interface UploadedImage {
   base64: string;
   mimeType: string;

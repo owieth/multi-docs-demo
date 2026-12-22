@@ -1,7 +1,14 @@
+import { FONTS } from '@/lib/constants';
 import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
+import { isSupportedImage } from '@/lib/image';
 import { getClientAddress, RateLimiter } from '@/lib/rate-limit';
+import { BodyTooLargeError, readJsonBody } from '@/lib/request-body';
+
 import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
+
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 interface RequestBody {
   markdown: string;
@@ -26,7 +33,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body: RequestBody = await request.json();
+    const body = await readJsonBody<RequestBody>(request, MAX_BODY_BYTES);
     const { markdown, format, styles, image } = body;
 
     if (!markdown || typeof markdown !== 'string') {
@@ -55,6 +62,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!FONTS.includes(styles.fontFamily)) {
+      return NextResponse.json(
+        { error: 'Font family is not supported' },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !HEX_COLOR.test(styles.primaryColor) ||
+      !HEX_COLOR.test(styles.secondaryColor)
+    ) {
+      return NextResponse.json(
+        { error: 'Colors must be hex values such as #1e3a5f' },
+        { status: 400 }
+      );
+    }
+
+    if (image && !isSupportedImage(image)) {
+      return NextResponse.json(
+        { error: 'Image must be a valid PNG, JPEG, GIF or WebP file' },
+        { status: 400 }
+      );
+    }
+
     const options: ConvertOptions = {
       markdown,
       styles,
@@ -78,6 +109,13 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json(
+        { error: 'Request must not be larger than 5 MB' },
+        { status: 413 }
+      );
+    }
+
     console.error('Conversion error:', error);
     return NextResponse.json(
       { error: 'Conversion failed', details: String(error) },
