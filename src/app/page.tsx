@@ -1,11 +1,11 @@
 'use client';
 
-import { DocIcon } from '@/components/icons/DocIcon';
-import { PDFIcon } from '@/components/icons/PDFIcon';
-import { Spinner } from '@/components/icons/Spinner';
-import { UploadIcon } from '@/components/icons/UploadIcon';
-import { StyleConfig } from '@/types';
-import { useRef, useState } from 'react';
+import { ImageUpload } from '@/components/ImageUpload';
+import { MarkdownEditor } from '@/components/MarkdownEditor';
+import { StyleControls } from '@/components/StyleControls';
+import { StylePreview } from '@/components/StylePreview';
+import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
+import { useState } from 'react';
 
 // Popular Google Fonts
 const FONTS = [
@@ -57,45 +57,16 @@ Thank you for trying this converter!
 
 export default function Home() {
   const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN);
-  const [loading, setLoading] = useState<'pdf' | 'docx' | null>(null);
+  const [loading, setLoading] = useState<ExportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [styles, setStyles] = useState<StyleConfig>({
     fontFamily: 'Inter',
     primaryColor: '#1e3a5f',
     secondaryColor: '#2d5a87',
   });
-  const [image, setImage] = useState<{
-    base64: string;
-    mimeType: string;
-    preview: string;
-  } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState<UploadedImage | null>(null);
 
-  function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      const base64 = result.split(',')[1];
-      setImage({
-        base64,
-        mimeType: file.type,
-        preview: result,
-      });
-    };
-    reader.readAsDataURL(file);
-  }
-
-  function removeImage() {
-    setImage(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  }
-
-  async function handleExport(format: 'pdf' | 'docx') {
+  async function handleExport(format: ExportFormat) {
     setLoading(format);
     setError(null);
 
@@ -148,202 +119,21 @@ export default function Home() {
         </header>
 
         <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-          {/* Main Editor */}
-          <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
-            <div className="border-b border-zinc-200 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-zinc-700">
-                  Markdown Editor
-                </span>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => handleExport('pdf')}
-                    disabled={loading !== null}
-                    className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {loading === 'pdf' ? <Spinner /> : <PDFIcon />}
-                    Export PDF
-                  </button>
-                  <button
-                    onClick={() => handleExport('docx')}
-                    disabled={loading !== null}
-                    className="inline-flex items-center gap-2 rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {loading === 'docx' ? <Spinner /> : <DocIcon />}
-                    Export DOCX
-                  </button>
-                </div>
-              </div>
-            </div>
+          <MarkdownEditor
+            markdown={markdown}
+            onMarkdownChange={setMarkdown}
+            loading={loading}
+            onExport={handleExport}
+          />
 
-            <textarea
-              value={markdown}
-              onChange={e => setMarkdown(e.target.value)}
-              className="block h-[500px] w-full resize-none p-4 font-mono text-sm text-zinc-800 focus:outline-none"
-              placeholder="Enter your markdown here..."
-            />
-          </div>
-
-          {/* Style Controls */}
           <div className="space-y-4">
-            {/* Font Selector */}
-            <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-              <label className="mb-2 block text-sm font-medium text-zinc-700">
-                Font Family
-              </label>
-              <select
-                value={styles.fontFamily}
-                onChange={e =>
-                  setStyles({ ...styles, fontFamily: e.target.value })
-                }
-                className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                {FONTS.map(font => (
-                  <option key={font.value} value={font.value}>
-                    {font.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Color Pickers */}
-            <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-              <div className="mb-4">
-                <label className="mb-2 block text-sm font-medium text-zinc-700">
-                  H1 Color (Primary)
-                </label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="color"
-                    value={styles.primaryColor}
-                    onChange={e =>
-                      setStyles({ ...styles, primaryColor: e.target.value })
-                    }
-                    className="size-10 cursor-pointer rounded border border-zinc-300"
-                  />
-                  <input
-                    type="text"
-                    value={styles.primaryColor}
-                    onChange={e =>
-                      setStyles({ ...styles, primaryColor: e.target.value })
-                    }
-                    className="flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-medium text-zinc-700">
-                  H2 Color (Secondary)
-                </label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="color"
-                    value={styles.secondaryColor}
-                    onChange={e =>
-                      setStyles({ ...styles, secondaryColor: e.target.value })
-                    }
-                    className="size-10 cursor-pointer rounded border border-zinc-300"
-                  />
-                  <input
-                    type="text"
-                    value={styles.secondaryColor}
-                    onChange={e =>
-                      setStyles({ ...styles, secondaryColor: e.target.value })
-                    }
-                    className="flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Image Upload */}
-            <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-              <label className="mb-2 block text-sm font-medium text-zinc-700">
-                Image Upload
-              </label>
-              <p className="mb-3 text-xs text-zinc-500">
-                Use{' '}
-                <code className="rounded bg-zinc-100 px-1">
-                  [IMAGE_PLACEHOLDER]
-                </code>{' '}
-                in markdown to place the image
-              </p>
-
-              {image ? (
-                <div className="space-y-3">
-                  <img
-                    src={image.preview}
-                    alt="Preview"
-                    className="h-32 w-full rounded-md border border-zinc-200 object-cover"
-                  />
-                  <button
-                    onClick={removeImage}
-                    className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
-                  >
-                    Remove Image
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                    id="image-upload"
-                  />
-                  <label
-                    htmlFor="image-upload"
-                    className="flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-zinc-300 p-6 transition-colors hover:border-zinc-400"
-                  >
-                    <UploadIcon />
-                    <span className="mt-2 text-sm text-zinc-600">
-                      Click to upload
-                    </span>
-                  </label>
-                </div>
-              )}
-            </div>
-
-            {/* Preview */}
-            <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-              <label className="mb-3 block text-sm font-medium text-zinc-700">
-                Style Preview
-              </label>
-              <div className="space-y-2 rounded-md border border-zinc-200 p-3">
-                <h1
-                  style={{
-                    fontFamily: `'${styles.fontFamily}', sans-serif`,
-                    color: styles.primaryColor,
-                    fontSize: '18px',
-                    fontWeight: 700,
-                  }}
-                >
-                  Heading 1
-                </h1>
-                <h2
-                  style={{
-                    fontFamily: `'${styles.fontFamily}', sans-serif`,
-                    color: styles.secondaryColor,
-                    fontSize: '14px',
-                    fontWeight: 600,
-                  }}
-                >
-                  Heading 2
-                </h2>
-                <p
-                  style={{
-                    fontFamily: `'${styles.fontFamily}', sans-serif`,
-                    fontSize: '12px',
-                    color: '#1a1a1a',
-                  }}
-                >
-                  Body text example
-                </p>
-              </div>
-            </div>
+            <StyleControls
+              fonts={FONTS}
+              styles={styles}
+              onStylesChange={setStyles}
+            />
+            <ImageUpload image={image} onImageChange={setImage} />
+            <StylePreview styles={styles} />
           </div>
         </div>
 
