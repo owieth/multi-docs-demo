@@ -89,7 +89,7 @@ describe('POST /api/convert', () => {
     }
   );
 
-  it('returns a generic 500 and logs the cause when the conversion fails', async () => {
+  it('returns 500 when the conversion fails', async () => {
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => {});
