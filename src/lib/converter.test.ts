@@ -2,7 +2,7 @@ import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   convertToDocx,
   hexToDocxColor,
@@ -248,6 +248,32 @@ describe('DOCX images', () => {
       width: 10,
       height: 20,
     });
+  });
+
+  it.each([
+    { name: 'empty', corrupt: () => Buffer.alloc(0) },
+    { name: 'non-image', corrupt: () => Buffer.from('not an image') },
+    {
+      name: 'truncated',
+      corrupt: (png: Buffer) => png.subarray(0, png.length / 2),
+    },
+  ])('reports $name data instead of embedding it', async ({ corrupt }) => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const png = await solidImage(200, 200).png().toBuffer();
+
+    const paragraphs = await renderDocx('Before\n\n[IMAGE_PLACEHOLDER]', {
+      image: {
+        base64: corrupt(png).toString('base64'),
+        mimeType: 'image/png',
+      },
+    });
+
+    expect(paragraphs).toMatchObject([
+      { text: 'Before' },
+      { text: '[Image could not be embedded]', hasImage: false },
+    ]);
+    expect(logError).toHaveBeenCalledOnce();
+    logError.mockRestore();
   });
 });
 
