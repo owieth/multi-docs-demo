@@ -26,9 +26,12 @@ const image: ConvertOptions['image'] = {
 
 function parseRun(xml: string) {
   return {
-    text: xml.match(/<w:t[^>]*>([^<]*)<\/w:t>/)?.[1] ?? '',
+    text: xml.includes('<w:br/>')
+      ? '\n'
+      : (xml.match(/<w:t[^>]*>([^<]*)<\/w:t>/)?.[1] ?? ''),
     bold: xml.includes('<w:b/>'),
     italics: xml.includes('<w:i/>'),
+    strike: xml.includes('<w:strike/>'),
     font: xml.match(/<w:rFonts [^>]*w:ascii="([^"]*)"/)?.[1],
     size: Number(xml.match(/<w:sz w:val="(\d+)"/)?.[1]),
     color: xml.match(/<w:color w:val="([^"]*)"/)?.[1],
@@ -42,7 +45,11 @@ function parseParagraph(xml: string) {
     text: runs.map(run => run.text).join(''),
     style: xml.match(/<w:pStyle w:val="([^"]*)"/)?.[1],
     isListItem: xml.includes('<w:numPr>'),
+    level: Number(xml.match(/<w:ilvl w:val="(\d+)"/)?.[1]),
+    numberingId: xml.match(/<w:numId w:val="(\d+)"/)?.[1],
+    indent: Number(xml.match(/<w:ind [^>]*w:left="(\d+)"/)?.[1] ?? 0),
     hasImage: xml.includes('<w:drawing>'),
+    hasRule: /<w:pBdr><w:bottom /.test(xml),
   };
 }
 
@@ -54,7 +61,7 @@ async function readParagraphs(docx: Buffer) {
 
 async function renderInline(markdown: string) {
   const [paragraph] = marked.lexer(markdown) as Tokens.Paragraph[];
-  const children = parseInlineTokens(paragraph.tokens, styles);
+  const children = parseInlineTokens(paragraph.tokens, styles, new Map());
   const doc = new Document({
     sections: [{ children: [new Paragraph({ children })] }],
   });
@@ -81,7 +88,7 @@ describe('hexToDocxColor', () => {
 
 describe('parseInlineTokens', () => {
   it('returns no runs without tokens', () => {
-    expect(parseInlineTokens(undefined, styles)).toEqual([]);
+    expect(parseInlineTokens(undefined, styles, new Map())).toEqual([]);
   });
 
   it('renders plain text in the configured font at 11pt', async () => {
@@ -90,6 +97,7 @@ describe('parseInlineTokens', () => {
         text: 'plain',
         bold: false,
         italics: false,
+        strike: false,
         font: 'Lato',
         size: 22,
         color: undefined,
@@ -129,6 +137,49 @@ describe('parseInlineTokens', () => {
       { text: 'now', bold: true },
     ]);
   });
+
+  it('strikes through deleted text and keeps outer formatting', async () => {
+    expect(await renderInline('a ~~b **c**~~')).toMatchObject([
+      { text: 'a ', strike: false },
+      { text: 'b ', strike: true, bold: false },
+      { text: 'c', strike: true, bold: true },
+    ]);
+  });
+
+  it('keeps escaped characters', async () => {
+    const runs = await renderInline('5 \\* 3 \\_x\\_');
+
+    expect(runs.map(run => run.text).join('')).toBe('5 * 3 _x_');
+  });
+
+  it('keeps hard line breaks', async () => {
+    const runs = await renderInline('a  \nb');
+
+    expect(runs.map(run => run.text)).toEqual(['a', '\n', 'b']);
+  });
+
+  it('falls back to the alt text of linked images', async () => {
+    const runs = await renderInline('a ![logo](https://example.com/a.png)');
+
+    expect(runs.map(run => run.text)).toEqual(['a ', 'logo']);
+  });
+});
+
+describe('DOCX images', () => {
+  it.each(['![image](placeholder)', '[IMAGE_PLACEHOLDER]'])(
+    'embeds the given image for %s inside a paragraph',
+    async placeholder => {
+      expect(
+        await renderDocx(`Before ${placeholder} after`, { image })
+      ).toMatchObject([{ text: 'Before  after', hasImage: true }]);
+    }
+  );
+
+  it('embeds data URI images', async () => {
+    expect(
+      await renderDocx(`a ![dot](data:image/png;base64,${PNG_BASE64})`)
+    ).toMatchObject([{ text: 'a ', hasImage: true }]);
+  });
 });
 
 describe('convertToDocx', () => {
@@ -155,6 +206,21 @@ describe('convertToDocx', () => {
     });
   });
 
+  it('keeps inline formatting in headings', async () => {
+    const [heading] = await renderDocx('# a **b** *c* `d`');
+
+    expect(heading.text).toBe('a b c d');
+    expect(
+      heading.runs.every(
+        run => run.bold && run.size === 56 && run.color === '112233'
+      )
+    ).toBe(true);
+    expect(heading.runs.find(run => run.text === 'c')?.italics).toBe(true);
+    expect(heading.runs.find(run => run.text === 'd')?.font).toBe(
+      'Courier New'
+    );
+  });
+
   it('renders paragraphs in order with inline formatting', async () => {
     const paragraphs = await renderDocx('First **bold**\n\nSecond');
 
@@ -167,6 +233,50 @@ describe('convertToDocx', () => {
       { text: 'one', isListItem: true },
       { text: 'two', isListItem: true },
     ]);
+  });
+
+  it('keeps nested and loosely spaced list items', async () => {
+    expect(
+      await renderDocx('- **a**\n  - b\n    - c\n\n- d\n\n  more')
+    ).toMatchObject([
+      { text: 'a', isListItem: true, level: 0, runs: [{ bold: true }] },
+      { text: 'b', isListItem: true, level: 1 },
+      { text: 'c', isListItem: true, level: 2 },
+      { text: 'd', isListItem: true, level: 0 },
+      { text: 'more', isListItem: false, indent: 720 },
+    ]);
+  });
+
+  it('keeps code blocks inside list items', async () => {
+    expect(await renderDocx('- a\n\n  ```\n  b\n  ```')).toMatchObject([
+      { text: 'a', isListItem: true },
+      { text: 'b', isListItem: false, indent: 720 },
+    ]);
+  });
+
+  it('numbers ordered lists separately and keeps their start', async () => {
+    const docx = await convertToDocx({
+      markdown: '1. a\n2. b\n\nBetween\n\n5. c',
+      styles,
+    });
+    const [a, b, , c] = await readParagraphs(docx);
+    const zip = await JSZip.loadAsync(docx);
+    const numbering = await zip.file('word/numbering.xml')!.async('string');
+
+    expect(a.numberingId).toBe(b.numberingId);
+    expect(a.numberingId).not.toBe(c.numberingId);
+    expect(numbering).toContain(
+      '<w:start w:val="1"/><w:numFmt w:val="decimal"/>'
+    );
+    expect(numbering).toContain(
+      '<w:start w:val="5"/><w:numFmt w:val="decimal"/>'
+    );
+  });
+
+  it('shows the state of task list items', async () => {
+    const paragraphs = await renderDocx('- [x] done\n- [ ] open');
+
+    expect(paragraphs.map(p => p.text)).toEqual(['☑ done', '☐ open']);
   });
 
   it('renders code blocks as one monospace paragraph per line', async () => {
@@ -182,6 +292,58 @@ describe('convertToDocx', () => {
     ]);
   });
 
+  it('keeps formatting, lists and nested quotes in blockquotes', async () => {
+    expect(await renderDocx('> a **b**\n>\n> - c\n>\n> > d')).toMatchObject([
+      {
+        text: 'a b',
+        indent: 480,
+        runs: [{ bold: false }, { bold: true, italics: true }],
+      },
+      { text: 'c', isListItem: true, indent: 1200 },
+      { text: 'd', indent: 960, runs: [{ italics: true }] },
+    ]);
+  });
+
+  it('renders tables with a header row, alignment and formatting', async () => {
+    const docx = await convertToDocx({
+      markdown: '| a | b |\n|:-:|--:|\n| **c** | d |',
+      styles,
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const [header, body] = xml.match(/<w:tr>[^]*?<\/w:tr>/g)!;
+
+    expect(header).toContain('<w:tblHeader/>');
+    expect(body).not.toContain('<w:tblHeader/>');
+    expect(body).toMatch(/<w:jc w:val="center"\/>[^]*<w:jc w:val="right"\/>/);
+    expect(await readParagraphs(docx)).toMatchObject([
+      { text: 'a', runs: [{ bold: true, color: '112233' }] },
+      { text: 'b', runs: [{ bold: true, color: '112233' }] },
+      { text: 'c', runs: [{ bold: true }] },
+      { text: 'd', runs: [{ bold: false }] },
+      { text: '' }, // Spacer after the table
+    ]);
+  });
+
+  it('separates tables that follow each other', async () => {
+    const table = '| a |\n|---|\n| b |';
+    const docx = await convertToDocx({
+      markdown: `${table}\n\n${table}`,
+      styles,
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    expect(xml.match(/<w:tbl>/g)).toHaveLength(2);
+    expect(xml).not.toContain('</w:tbl><w:tbl>');
+  });
+
+  it('renders horizontal rules as a bottom border', async () => {
+    const paragraphs = await renderDocx('Before\n\n---\n\nAfter');
+
+    expect(paragraphs.map(p => p.hasRule)).toEqual([false, true, false]);
+  });
+
   it.each([
     '![image](placeholder)',
     '[IMAGE_PLACEHOLDER]',
@@ -192,18 +354,19 @@ describe('convertToDocx', () => {
     expect(paragraphs.map(p => p.text)).toEqual(['Before', 'After']);
   });
 
-  it.each(['![image](placeholder)', '[IMAGE_PLACEHOLDER]'])(
-    'replaces %s with the given image',
-    async placeholder => {
-      const paragraphs = await renderDocx(`Before\n\n${placeholder}\n\nAfter`, {
-        image,
-      });
+  it.each([
+    '![image](placeholder)',
+    '[IMAGE_PLACEHOLDER]',
+    '[image_placeholder]',
+  ])('replaces %s with the given image', async placeholder => {
+    const paragraphs = await renderDocx(`Before\n\n${placeholder}\n\nAfter`, {
+      image,
+    });
 
-      expect(paragraphs).toMatchObject([
-        { text: 'Before', hasImage: false },
-        { text: '', hasImage: true },
-        { text: 'After', hasImage: false },
-      ]);
-    }
-  );
+    expect(paragraphs).toMatchObject([
+      { text: 'Before', hasImage: false },
+      { text: '', hasImage: true },
+      { text: 'After', hasImage: false },
+    ]);
+  });
 });
