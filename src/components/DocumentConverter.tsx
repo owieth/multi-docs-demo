@@ -117,7 +117,10 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
       </div>
 
       {error && (
-        <div className="mt-4 rounded-md bg-red-50 p-4 text-sm text-red-700">
+        <div
+          role="alert"
+          className="mt-4 rounded-md bg-red-50 p-4 text-sm text-red-700"
+        >
           {error}
         </div>
       )}
