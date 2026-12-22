@@ -1,7 +1,7 @@
-import { FontOption, StyleConfig } from '@/types';
+import { StyleConfig } from '@/types';
 
 interface StyleControlsProps {
-  fonts: FontOption[];
+  fonts: string[];
   styles: StyleConfig;
   onStylesChange: (styles: StyleConfig) => void;
 }
@@ -26,8 +26,8 @@ export function StyleControls({
           className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         >
           {fonts.map(font => (
-            <option key={font.value} value={font.value}>
-              {font.name}
+            <option key={font} value={font}>
+              {font}
             </option>
           ))}
         </select>

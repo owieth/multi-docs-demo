@@ -1,3 +1,4 @@
+import { FONTS } from '@/lib/constants';
 import { convertToDocx, convertToPdf } from '@/lib/converter';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,6 +89,73 @@ describe('POST /api/convert', () => {
       expect(unused).not.toHaveBeenCalled();
     }
   );
+
+  it.each(['Comic Sans', 'inter', "Inter'; } body { color: red", ['Inter']])(
+    'rejects the unsupported font family %j',
+    async fontFamily => {
+      const response = await post({
+        ...validBody,
+        styles: { ...validBody.styles, fontFamily },
+      });
+
+      expect(response.status).toBe(400);
+      expect(convertToDocx).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(FONTS)('accepts the font family %s', async fontFamily => {
+    vi.mocked(convertToDocx).mockResolvedValue(Buffer.from('converted'));
+
+    const response = await post({
+      ...validBody,
+      styles: { ...validBody.styles, fontFamily },
+    });
+
+    expect(response.status).toBe(200);
+  });
+
+  it.each(
+    ['primaryColor', 'secondaryColor'].flatMap(key =>
+      [
+        'red',
+        '#fff',
+        '112233',
+        '#11223g',
+        '#112233; margin: 0',
+        '#112233\n',
+      ].map(color => ({ key, color }))
+    )
+  )('rejects $key $color', async ({ key, color }) => {
+    const response = await post({
+      ...validBody,
+      styles: { ...validBody.styles, [key]: color },
+    });
+
+    expect(response.status).toBe(400);
+    expect(convertToDocx).not.toHaveBeenCalled();
+  });
+
+  it('rejects an image whose data does not match its type', async () => {
+    const response = await post({
+      ...validBody,
+      image: { mimeType: 'image/png', base64: 'aGVsbG8=' },
+    });
+
+    expect(response.status).toBe(400);
+    expect(convertToDocx).not.toHaveBeenCalled();
+  });
+
+  it('passes a valid image to the converter', async () => {
+    vi.mocked(convertToDocx).mockResolvedValue(Buffer.from('converted'));
+    const image = { mimeType: 'image/png', base64: 'iVBORw0KGgo=' };
+
+    const response = await post({ ...validBody, image });
+
+    expect(response.status).toBe(200);
+    expect(convertToDocx).toHaveBeenCalledWith(
+      expect.objectContaining({ image })
+    );
+  });
 
   it('returns 500 when the conversion fails', async () => {
     const consoleError = vi

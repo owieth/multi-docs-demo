@@ -1,6 +1,6 @@
 'use client';
 
-import { ExportFormat, FontOption, StyleConfig, UploadedImage } from '@/types';
+import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
 import { useState } from 'react';
 import { ImageUpload } from './ImageUpload';
 import { MarkdownEditor } from './MarkdownEditor';
@@ -42,7 +42,7 @@ Thank you for trying this converter!
 `;
 
 interface DocumentConverterProps {
-  fonts: FontOption[];
+  fonts: string[];
 }
 
 export function DocumentConverter({ fonts }: DocumentConverterProps) {
