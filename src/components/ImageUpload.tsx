@@ -1,5 +1,5 @@
 import { UploadedImage } from '@/types';
-import { useRef } from 'react';
+import { useState } from 'react';
 import { UploadIcon } from './icons/UploadIcon';
 
 interface ImageUploadProps {
@@ -8,12 +8,15 @@ interface ImageUploadProps {
 }
 
 export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
 
   function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    // Clear the input so that picking the same file again triggers a change
+    e.target.value = '';
     if (!file) return;
 
+    setError(null);
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
@@ -24,14 +27,14 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
         preview: result,
       });
     };
+    reader.onerror = () => {
+      setError(`Could not read ${file.name}. Try again or pick another image.`);
+    };
     reader.readAsDataURL(file);
   }
 
   function removeImage() {
     onImageChange(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
   }
 
   return (
@@ -62,7 +65,6 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
       ) : (
         <div>
           <input
-            ref={fileInputRef}
             type="file"
             accept="image/*"
             onChange={handleImageUpload}
@@ -77,6 +79,15 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
             <span className="mt-2 text-sm text-zinc-600">Click to upload</span>
           </label>
         </div>
+      )}
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-3 text-xs text-pretty wrap-anywhere text-red-700"
+        >
+          {error}
+        </p>
       )}
     </div>
   );
