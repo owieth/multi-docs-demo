@@ -4,7 +4,9 @@ import {
   Document,
   HeadingLevel,
   ImageRun,
+  INumberingOptions,
   IRunOptions,
+  LevelFormat,
   Packer,
   Paragraph,
   ShadingType,
@@ -343,6 +345,8 @@ function parseInlineTokens(
       pushText(token.text);
     } else if (token.type === 'br') {
       runs.push(new TextRun({ break: 1 }));
+    } else if (token.type === 'checkbox') {
+      pushText((token as Tokens.Checkbox).checked ? '☑ ' : '☐ ');
     } else if (token.type === 'image') {
       const image = images.get(token.href);
       if (image) {
@@ -398,10 +402,67 @@ function parseInlineTokens(
 interface BlockContext {
   styles: StyleConfig;
   images: Map<string, Buffer>;
+  numbering: INumberingOptions['config'][number][];
+  indent: number; // twips
+  listLevel: number;
+}
+
+const LIST_INDENT = 720;
+const LIST_MARKER_WIDTH = 360;
+const MAX_LIST_LEVEL = 8; // Word supports levels 0 to 8
+
+function renderList(list: Tokens.List, context: BlockContext): Paragraph[] {
+  const { styles, images, numbering, listLevel } = context;
+  const level = Math.min(listLevel, MAX_LIST_LEVEL);
+  const indent =
+    context.indent + (listLevel <= MAX_LIST_LEVEL ? LIST_INDENT : 0);
+  const itemContext = { ...context, indent, listLevel: listLevel + 1 };
+
+  // Every ordered list gets its own definition so that numbering restarts
+  const reference = `ordered-list-${numbering.length}`;
+  if (list.ordered) {
+    numbering.push({
+      reference,
+      levels: [
+        {
+          level,
+          format: LevelFormat.DECIMAL,
+          text: `%${level + 1}.`,
+          start: Number(list.start),
+        },
+      ],
+    });
+  }
+
+  return list.items.flatMap(item => {
+    const checkbox = item.tokens.filter(token => token.type === 'checkbox');
+    const blocks = item.tokens.filter(token => token.type !== 'checkbox');
+    const [first, ...rest] = blocks;
+    const startsWithText =
+      first?.type === 'text' || first?.type === 'paragraph';
+    const inlineTokens = startsWithText ? (first as Tokens.Text).tokens : [];
+
+    return [
+      new Paragraph({
+        children: parseInlineTokens(
+          [...checkbox, ...(inlineTokens ?? [])],
+          styles,
+          images
+        ),
+        ...(list.ordered
+          ? { numbering: { reference, level } }
+          : { bullet: { level } }),
+        indent: { left: indent, hanging: LIST_MARKER_WIDTH },
+        spacing: { after: 60, line: 360 },
+      }),
+      ...renderBlocks(startsWithText ? rest : blocks, itemContext),
+    ];
+  });
 }
 
 function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
   const { styles, images } = context;
+  const indent = context.indent ? { left: context.indent } : undefined;
   const children: Paragraph[] = [];
 
   const primaryColor = hexToDocxColor(styles.primaryColor);
@@ -427,17 +488,19 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
             : isH2
               ? HeadingLevel.HEADING_2
               : HeadingLevel.HEADING_3,
+          indent,
           spacing: { before: 240, after: 120 }, // 12pt before, 6pt after
         })
       );
-    } else if (token.type === 'paragraph') {
-      const para = token as Tokens.Paragraph;
+    } else if (token.type === 'paragraph' || token.type === 'text') {
+      const para = token as Tokens.Paragraph | Tokens.Text;
 
       const imageOnly = isImageOnly(para.tokens, images);
 
       children.push(
         new Paragraph({
           children: parseInlineTokens(para.tokens, styles, images),
+          indent,
           ...(imageOnly
             ? {
                 alignment: AlignmentType.CENTER,
@@ -447,16 +510,7 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
         })
       );
     } else if (token.type === 'list') {
-      const list = token as Tokens.List;
-      for (const item of list.items) {
-        children.push(
-          new Paragraph({
-            children: parseInlineTokens(item.tokens, styles, images),
-            bullet: { level: 0 },
-            spacing: { after: 60, line: 360 },
-          })
-        );
-      }
+      children.push(...renderList(token as Tokens.List, context));
     } else if (token.type === 'code') {
       const code = token as Tokens.Code;
       // Split code by lines for proper rendering
@@ -471,6 +525,7 @@ function renderBlocks(tokens: Token[], context: BlockContext): Paragraph[] {
                 size: 20,
               }),
             ],
+            indent,
             spacing: { after: 0 },
             shading: { type: ShadingType.SOLID, fill: 'f4f4f5' },
           })
@@ -524,9 +579,17 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
   const images = collectImages(tokens, image);
-  const children = renderBlocks(tokens, { styles, images });
+  const numbering: BlockContext['numbering'] = [];
+  const children = renderBlocks(tokens, {
+    styles,
+    images,
+    numbering,
+    indent: 0,
+    listLevel: 0,
+  });
 
   const doc = new Document({
+    numbering: { config: numbering },
     sections: [
       {
         properties: {

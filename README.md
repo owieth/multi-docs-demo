@@ -121,7 +121,7 @@ sequenceDiagram
 2. **Build Document Programmatically** - Uses `docx` library to create:
    - Paragraphs with font family and size
    - Headings with custom colors (primary/secondary)
-   - Lists with bullets
+   - Bulleted, numbered and task lists, including nested levels
    - Code blocks with monospace font and shading
    - Blockquotes with italic styling
    - Images with base64 data
@@ -287,7 +287,6 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 - **Code Highlighting**: Syntax highlighting not included (monospace only)
 - **Page Breaks**: No explicit page break control
 - **Headers/Footers**: Not implemented in this POC
-- **Nested Lists**: Single-level lists only in DOCX
 - **Linked Images**: Images referenced by URL export as their alt text in DOCX
 
 ## Docker Deployment
