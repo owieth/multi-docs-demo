@@ -137,7 +137,7 @@ export function MarkdownEditor({
         id={textareaId}
         value={markdown}
         onChange={e => onMarkdownChange(e.target.value)}
-        className="block h-[500px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+        className="block h-[300px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 lg:h-[500px]"
         placeholder="Enter your markdown here..."
       />
 
