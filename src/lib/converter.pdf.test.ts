@@ -1,8 +1,14 @@
 import type { StyleConfig } from '@/types';
 import { exec, execFileSync, spawnSync } from 'child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertToPdf } from './converter';
 import { SELF_CONTAINED_FILTER } from './pandoc-filter';
@@ -24,9 +30,11 @@ const FONT_CSS = `@font-face { font-family: 'Lato'; src: url(${FONT_URL}) format
 interface PandocRun {
   command: string;
   template: string;
+  outputPath: string;
 }
 
 let runs: PandocRun[];
+let failure: Error | null;
 
 function readOption(command: string, pattern: RegExp) {
   return command.match(pattern)![1];
@@ -34,19 +42,22 @@ function readOption(command: string, pattern: RegExp) {
 
 beforeEach(() => {
   runs = [];
+  failure = null;
   vi.mocked(exec).mockImplementation(((
     command: string,
     callback: (error: Error | null, output: object) => void
   ) => {
+    const outputPath = readOption(command, / -o "([^"]+)"/);
     runs.push({
+      outputPath,
       command,
       template: readFileSync(
         readOption(command, /--template="([^"]+)"/),
         'utf-8'
       ),
     });
-    writeFileSync(readOption(command, / -o "([^"]+)"/), 'pdf');
-    callback(null, { stdout: '', stderr: '' });
+    writeFileSync(outputPath, 'pdf');
+    callback(failure, { stdout: '', stderr: '' });
   }) as unknown as typeof exec);
 
   vi.stubGlobal(
@@ -59,6 +70,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('convertToPdf', () => {
@@ -92,6 +104,31 @@ describe('convertToPdf', () => {
 
     expect(pdf.toString()).toBe('pdf');
     expect(runs[0].template).not.toContain('@font-face');
+  });
+
+  it('uses a separate directory for exports in the same millisecond', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(0);
+
+    await Promise.all(
+      Array.from({ length: 6 }, () =>
+        convertToPdf({ markdown: 'text', styles })
+      )
+    );
+
+    expect(new Set(runs.map(run => dirname(run.outputPath))).size).toBe(6);
+  });
+
+  it('removes its files after success and failure', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+    failure = new Error('broken');
+    await expect(convertToPdf({ markdown: 'text', styles })).rejects.toThrow(
+      'broken'
+    );
+
+    expect(runs).toHaveLength(2);
+    for (const { outputPath } of runs) {
+      expect(existsSync(dirname(outputPath))).toBe(false);
+    }
   });
 
   it('keeps style values literal in the pandoc template', async () => {

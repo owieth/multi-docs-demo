@@ -10,7 +10,7 @@ import {
   ShadingType,
   TextRun,
 } from 'docx';
-import { readFile, unlink, writeFile } from 'fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { marked, Token, Tokens } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -257,10 +257,11 @@ $body$
 export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
 
-  const inputPath = join(tmpdir(), `input-${Date.now()}.md`);
-  const templatePath = join(tmpdir(), `template-${Date.now()}.html`);
-  const filterPath = join(tmpdir(), `filter-${Date.now()}.lua`);
-  const outputPath = join(tmpdir(), `output-${Date.now()}.pdf`);
+  const workDir = await mkdtemp(join(tmpdir(), 'convert-'));
+  const inputPath = join(workDir, 'input.md');
+  const templatePath = join(workDir, 'template.html');
+  const filterPath = join(workDir, 'filter.lua');
+  const outputPath = join(workDir, 'output.pdf');
 
   try {
     let processedMarkdown = markdown;
@@ -303,12 +304,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
 
     return await readFile(outputPath);
   } finally {
-    await Promise.allSettled([
-      unlink(inputPath),
-      unlink(templatePath),
-      unlink(filterPath),
-      unlink(outputPath),
-    ]);
+    await rm(workDir, { recursive: true, force: true });
   }
 }
 
