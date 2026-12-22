@@ -261,7 +261,10 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   }
 }
 
-type InlineOptions = Pick<IRunOptions, 'bold' | 'italics' | 'color' | 'size'>;
+type InlineOptions = Pick<
+  IRunOptions,
+  'bold' | 'italics' | 'strike' | 'color' | 'size'
+>;
 
 // Parse inline tokens to TextRun array
 function parseInlineTokens(
@@ -273,14 +276,28 @@ function parseInlineTokens(
 
   const runs: TextRun[] = [];
 
+  const pushText = (text: string) => {
+    if (!text) return;
+    runs.push(
+      new TextRun({
+        text,
+        font: styles.fontFamily,
+        size: 22, // 11pt
+        ...baseOptions,
+      })
+    );
+  };
+
   for (const token of tokens) {
-    if (token.type === 'text') {
+    if (token.type === 'text' || token.type === 'escape') {
+      pushText(token.text);
+    } else if (token.type === 'br') {
+      runs.push(new TextRun({ break: 1 }));
+    } else if (token.type === 'del') {
       runs.push(
-        new TextRun({
-          text: token.text,
-          font: styles.fontFamily,
-          size: 22, // 11pt
+        ...parseInlineTokens((token as Tokens.Del).tokens, styles, {
           ...baseOptions,
+          strike: true,
         })
       );
     } else if (token.type === 'strong') {
