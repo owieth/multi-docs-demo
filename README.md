@@ -119,10 +119,11 @@ sequenceDiagram
 2. **Build Document Programmatically** - Uses `docx` library to create:
    - Paragraphs with font family and size
    - Headings with custom colors (primary/secondary)
-   - Lists with bullets
+   - Bulleted, numbered and task lists, including nested levels
+   - Tables with column alignment, and horizontal rules
    - Code blocks with monospace font and shading
    - Blockquotes with italic styling
-   - Images at their own proportions, scaled down to fit the page; formats Word cannot embed are converted to PNG
+   - Images at their own proportions, scaled down to fit the page; other formats such as WebP are converted to PNG
 3. **Pack to Buffer** - Uses `Packer.toBuffer()` to generate the DOCX binary
 
 ## Tech Stack
@@ -292,11 +293,10 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 - **Raw HTML in PDF**: HTML tags in the markdown are dropped (their text and `<br>` are kept)
 - **Linked Images in PDF**: Only uploaded or embedded (`data:`) images are rendered; images referenced by URL or path are replaced by their alt text
 - **Font Rendering**: Some complex fonts may not render identically between PDF and DOCX
-- **Tables**: Basic table support in DOCX; complex tables may need adjustment
+- **Tables**: Columns share the page width equally in DOCX
 - **Code Highlighting**: Syntax highlighting not included (monospace only)
 - **Page Breaks**: No explicit page break control
 - **Headers/Footers**: Not implemented in this POC
-- **Nested Lists**: Single-level lists only in DOCX
 - **Linked Images**: Images referenced by URL export as their alt text in DOCX
 
 ## Docker Deployment
@@ -349,6 +349,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
 - In DOCX, `[Image could not be embedded]` marks an image that is empty, corrupt or not an image; the server log has the reason
 - Supported formats: PNG, JPEG, GIF, WebP
+- DOCX does not embed SVG images or images over 25 megapixels
 
 ## Future Improvements
 
