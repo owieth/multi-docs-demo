@@ -1,5 +1,5 @@
 import type { StyleConfig } from '@/types';
-import { exec, execFileSync, spawnSync } from 'child_process';
+import { execFile, execFileSync, spawnSync } from 'child_process';
 import {
   existsSync,
   mkdtempSync,
@@ -15,7 +15,7 @@ import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 vi.mock('child_process', async importOriginal => ({
   ...(await importOriginal<typeof import('child_process')>()),
-  exec: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 const styles: StyleConfig = {
@@ -28,7 +28,8 @@ const FONT_URL = 'https://fonts.gstatic.com/s/lato/regular.ttf';
 const FONT_CSS = `@font-face { font-family: 'Lato'; src: url(${FONT_URL}) format('truetype'); }`;
 
 interface PandocRun {
-  command: string;
+  file: string;
+  args: string[];
   template: string;
   outputPath: string;
 }
@@ -36,29 +37,28 @@ interface PandocRun {
 let runs: PandocRun[];
 let failure: Error | null;
 
-function readOption(command: string, pattern: RegExp) {
-  return command.match(pattern)![1];
+function readOption(args: string[], name: string) {
+  return args.find(arg => arg.startsWith(`${name}=`))!.slice(name.length + 1);
 }
 
 beforeEach(() => {
   runs = [];
   failure = null;
-  vi.mocked(exec).mockImplementation(((
-    command: string,
+  vi.mocked(execFile).mockImplementation(((
+    file: string,
+    args: string[],
     callback: (error: Error | null, output: object) => void
   ) => {
-    const outputPath = readOption(command, / -o "([^"]+)"/);
+    const outputPath = args[args.indexOf('-o') + 1];
     runs.push({
       outputPath,
-      command,
-      template: readFileSync(
-        readOption(command, /--template="([^"]+)"/),
-        'utf-8'
-      ),
+      file,
+      args,
+      template: readFileSync(readOption(args, '--template'), 'utf-8'),
     });
     writeFileSync(outputPath, 'pdf');
     callback(failure, { stdout: '', stderr: '' });
-  }) as unknown as typeof exec);
+  }) as unknown as typeof execFile);
 
   vi.stubGlobal(
     'fetch',
@@ -77,12 +77,17 @@ describe('convertToPdf', () => {
   it('runs the PDF engine without file, network or script access', async () => {
     await convertToPdf({ markdown: 'text', styles });
 
-    const { command } = runs[0];
-    expect(command).toContain('--pdf-engine-opt=--disable-local-file-access');
-    expect(command).toContain('--pdf-engine-opt=--disable-javascript');
-    expect(command).toContain('--pdf-engine-opt=--proxy');
-    expect(command).toContain('--lua-filter=');
-    expect(command).not.toContain('--enable-local-file-access');
+    const { file, args } = runs[0];
+    expect(file).toBe('pandoc');
+    expect(args).toEqual(
+      expect.arrayContaining([
+        '--pdf-engine-opt=--disable-local-file-access',
+        '--pdf-engine-opt=--disable-javascript',
+        '--pdf-engine-opt=--proxy',
+        expect.stringMatching(/^--lua-filter=/),
+      ])
+    );
+    expect(args).not.toContain('--pdf-engine-opt=--enable-local-file-access');
   });
 
   it('embeds the font files in the template', async () => {
