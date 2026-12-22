@@ -8,6 +8,7 @@ interface MarkdownEditorProps {
   markdown: string;
   onMarkdownChange: (markdown: string) => void;
   loading: ExportFormat | null;
+  error: string | null;
   onExport: (format: ExportFormat) => void;
 }
 
@@ -15,6 +16,7 @@ export function MarkdownEditor({
   markdown,
   onMarkdownChange,
   loading,
+  error,
   onExport,
 }: MarkdownEditorProps) {
   const textareaId = useId();
@@ -48,6 +50,15 @@ export function MarkdownEditor({
             </button>
           </div>
         </div>
+
+        {error && (
+          <p
+            role="alert"
+            className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-pretty text-red-700"
+          >
+            {error}
+          </p>
+        )}
       </div>
 
       <textarea

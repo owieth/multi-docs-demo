@@ -102,6 +102,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
           markdown={markdown}
           onMarkdownChange={setMarkdown}
           loading={loading}
+          error={error}
           onExport={handleExport}
         />
 
@@ -115,15 +116,6 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
           <StylePreview styles={styles} />
         </div>
       </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="mt-4 rounded-md bg-red-50 p-4 text-sm text-red-700"
-        >
-          {error}
-        </div>
-      )}
     </>
   );
 }
