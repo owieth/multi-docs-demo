@@ -1,0 +1,214 @@
+import type { StyleConfig } from '@/types';
+import { exec, execFileSync, spawnSync } from 'child_process';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { convertToPdf } from './converter';
+import { SELF_CONTAINED_FILTER } from './pandoc-filter';
+
+vi.mock('child_process', async importOriginal => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  exec: vi.fn(),
+}));
+
+const styles: StyleConfig = {
+  fontFamily: 'Lato',
+  primaryColor: '#112233',
+  secondaryColor: '#445566',
+};
+
+const FONT_URL = 'https://fonts.gstatic.com/s/lato/regular.ttf';
+const FONT_CSS = `@font-face { font-family: 'Lato'; src: url(${FONT_URL}) format('truetype'); }`;
+
+interface PandocRun {
+  command: string;
+  template: string;
+  outputPath: string;
+}
+
+let runs: PandocRun[];
+let failure: Error | null;
+
+function readOption(command: string, pattern: RegExp) {
+  return command.match(pattern)![1];
+}
+
+beforeEach(() => {
+  runs = [];
+  failure = null;
+  vi.mocked(exec).mockImplementation(((
+    command: string,
+    callback: (error: Error | null, output: object) => void
+  ) => {
+    const outputPath = readOption(command, / -o "([^"]+)"/);
+    runs.push({
+      outputPath,
+      command,
+      template: readFileSync(
+        readOption(command, /--template="([^"]+)"/),
+        'utf-8'
+      ),
+    });
+    writeFileSync(outputPath, 'pdf');
+    callback(failure, { stdout: '', stderr: '' });
+  }) as unknown as typeof exec);
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === FONT_URL ? new Response('font-bytes') : new Response(FONT_CSS)
+    )
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('convertToPdf', () => {
+  it('runs the PDF engine without file, network or script access', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const { command } = runs[0];
+    expect(command).toContain('--pdf-engine-opt=--disable-local-file-access');
+    expect(command).toContain('--pdf-engine-opt=--disable-javascript');
+    expect(command).toContain('--pdf-engine-opt=--proxy');
+    expect(command).toContain('--lua-filter=');
+    expect(command).not.toContain('--enable-local-file-access');
+  });
+
+  it('embeds the font files in the template', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const data = Buffer.from('font-bytes').toString('base64');
+    expect(runs[0].template).toContain(`data:font/ttf;base64,${data}`);
+    expect(runs[0].template).not.toContain('https://');
+  });
+
+  it('converts without the font when a font file is unavailable', async () => {
+    vi.mocked(fetch).mockImplementation(async url =>
+      url === FONT_URL
+        ? new Response(null, { status: 404 })
+        : new Response(FONT_CSS)
+    );
+
+    const pdf = await convertToPdf({ markdown: 'text', styles });
+
+    expect(pdf.toString()).toBe('pdf');
+    expect(runs[0].template).not.toContain('@font-face');
+  });
+
+  it('uses a separate directory for exports in the same millisecond', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(0);
+
+    await Promise.all(
+      Array.from({ length: 6 }, () =>
+        convertToPdf({ markdown: 'text', styles })
+      )
+    );
+
+    expect(new Set(runs.map(run => dirname(run.outputPath))).size).toBe(6);
+  });
+
+  it('removes its files after success and failure', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+    failure = new Error('broken');
+    await expect(convertToPdf({ markdown: 'text', styles })).rejects.toThrow(
+      'broken'
+    );
+
+    expect(runs).toHaveLength(2);
+    for (const { outputPath } of runs) {
+      expect(existsSync(dirname(outputPath))).toBe(false);
+    }
+  });
+
+  it('keeps style values literal in the pandoc template', async () => {
+    await convertToPdf({
+      markdown: 'text',
+      styles: { ...styles, fontFamily: '$name$' },
+    });
+
+    expect(runs[0].template).toContain('$$name$$');
+    expect(runs[0].template.match(/\$body\$/g)).toHaveLength(1);
+  });
+});
+
+const hasPandoc = spawnSync('pandoc', ['--version']).status === 0;
+
+describe.skipIf(!hasPandoc)('SELF_CONTAINED_FILTER', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'filter-test-'));
+    writeFileSync(join(dir, 'filter.lua'), SELF_CONTAINED_FILTER);
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true });
+  });
+
+  function render(markdown: string) {
+    return execFileSync(
+      'pandoc',
+      [
+        '-f',
+        'markdown',
+        '-t',
+        'html',
+        '--wrap=none',
+        '--lua-filter',
+        join(dir, 'filter.lua'),
+      ],
+      { input: markdown, encoding: 'utf-8' }
+    );
+  }
+
+  it('drops HTML tags but keeps text and line breaks', () => {
+    const html = render('one<br>two <b class="x">three</b>');
+
+    expect(html).toMatch(/one<br \/>\s*two three/);
+    expect(html).not.toContain('<b ');
+  });
+
+  it('drops HTML blocks', () => {
+    expect(render('<object data="a"></object>\n\ntext').trim()).toBe(
+      '<p>text</p>'
+    );
+  });
+
+  it('keeps embedded images and their size', () => {
+    const html = render('a ![alt](data:image/png;base64,AA==){width=50%}');
+
+    expect(html).toContain('src="data:image/png;base64,AA=="');
+    expect(html).toMatch(/width:50(\.0)?%/);
+  });
+
+  it('replaces linked images with their alt text', () => {
+    expect(render('![alt text](https://example.com/a.png)').trim()).toBe(
+      '<p>alt text</p>'
+    );
+    expect(render('a ![alt](image.png)')).not.toContain('<img');
+  });
+
+  it('keeps web, mail and anchor links only', () => {
+    const html = render(
+      '[a](https://example.com) [b](mailto:a@example.com) [c](#d) [e](f.html)'
+    );
+
+    expect(html.match(/<a /g)).toHaveLength(3);
+    expect(html).not.toContain('f.html');
+  });
+
+  it('removes custom attributes', () => {
+    expect(render('[text]{style="color:red"}')).not.toContain('style');
+  });
+});
