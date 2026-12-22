@@ -1,3 +1,4 @@
+import { FONTS } from '@/lib/constants';
 import { convertToDocx, convertToPdf } from '@/lib/converter';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,6 +89,30 @@ describe('POST /api/convert', () => {
       expect(unused).not.toHaveBeenCalled();
     }
   );
+
+  it.each(['Comic Sans', 'inter', "Inter'; } body { color: red", ['Inter']])(
+    'rejects the unsupported font family %j',
+    async fontFamily => {
+      const response = await post({
+        ...validBody,
+        styles: { ...validBody.styles, fontFamily },
+      });
+
+      expect(response.status).toBe(400);
+      expect(convertToDocx).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(FONTS)('accepts the font family %s', async fontFamily => {
+    vi.mocked(convertToDocx).mockResolvedValue(Buffer.from('converted'));
+
+    const response = await post({
+      ...validBody,
+      styles: { ...validBody.styles, fontFamily },
+    });
+
+    expect(response.status).toBe(200);
+  });
 
   it('returns 500 when the conversion fails', async () => {
     const consoleError = vi
