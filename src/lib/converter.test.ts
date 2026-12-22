@@ -26,9 +26,12 @@ const image: ConvertOptions['image'] = {
 
 function parseRun(xml: string) {
   return {
-    text: xml.match(/<w:t[^>]*>([^<]*)<\/w:t>/)?.[1] ?? '',
+    text: xml.includes('<w:br/>')
+      ? '\n'
+      : (xml.match(/<w:t[^>]*>([^<]*)<\/w:t>/)?.[1] ?? ''),
     bold: xml.includes('<w:b/>'),
     italics: xml.includes('<w:i/>'),
+    strike: xml.includes('<w:strike/>'),
     font: xml.match(/<w:rFonts [^>]*w:ascii="([^"]*)"/)?.[1],
     size: Number(xml.match(/<w:sz w:val="(\d+)"/)?.[1]),
     color: xml.match(/<w:color w:val="([^"]*)"/)?.[1],
@@ -90,6 +93,7 @@ describe('parseInlineTokens', () => {
         text: 'plain',
         bold: false,
         italics: false,
+        strike: false,
         font: 'Lato',
         size: 22,
         color: undefined,
@@ -128,6 +132,49 @@ describe('parseInlineTokens', () => {
       { text: 'go ', bold: false },
       { text: 'now', bold: true },
     ]);
+  });
+
+  it('strikes through deleted text and keeps outer formatting', async () => {
+    expect(await renderInline('a ~~b **c**~~')).toMatchObject([
+      { text: 'a ', strike: false },
+      { text: 'b ', strike: true, bold: false },
+      { text: 'c', strike: true, bold: true },
+    ]);
+  });
+
+  it('keeps escaped characters', async () => {
+    const runs = await renderInline('5 \\* 3 \\_x\\_');
+
+    expect(runs.map(run => run.text).join('')).toBe('5 * 3 _x_');
+  });
+
+  it('keeps hard line breaks', async () => {
+    const runs = await renderInline('a  \nb');
+
+    expect(runs.map(run => run.text)).toEqual(['a', '\n', 'b']);
+  });
+
+  it('falls back to the alt text of linked images', async () => {
+    const runs = await renderInline('a ![logo](https://example.com/a.png)');
+
+    expect(runs.map(run => run.text)).toEqual(['a ', 'logo']);
+  });
+});
+
+describe('DOCX images', () => {
+  it.each(['![image](placeholder)', '[IMAGE_PLACEHOLDER]'])(
+    'embeds the given image for %s inside a paragraph',
+    async placeholder => {
+      expect(
+        await renderDocx(`Before ${placeholder} after`, { image })
+      ).toMatchObject([{ text: 'Before  after', hasImage: true }]);
+    }
+  );
+
+  it('embeds data URI images', async () => {
+    expect(
+      await renderDocx(`a ![dot](data:image/png;base64,${PNG_BASE64})`)
+    ).toMatchObject([{ text: 'a ', hasImage: true }]);
   });
 });
 
