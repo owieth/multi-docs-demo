@@ -1,4 +1,4 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import {
   AlignmentType,
   Document,
@@ -16,7 +16,7 @@ import { join } from 'path';
 import { promisify } from 'util';
 import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // The PDF engine only renders self-contained documents. Pandoc enables local
 // file access by default, so it has to be disabled explicitly, and the proxy
@@ -299,13 +299,15 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
 
     await writeFile(filterPath, SELF_CONTAINED_FILTER, 'utf-8');
 
-    const engineOptions = PDF_ENGINE_OPTIONS.map(
-      option => `--pdf-engine-opt=${option}`
-    ).join(' ');
-
-    await execAsync(
-      `pandoc "${inputPath}" --template="${templatePath}" --lua-filter="${filterPath}" --pdf-engine=wkhtmltopdf ${engineOptions} -o "${outputPath}"`
-    );
+    await execFileAsync('pandoc', [
+      inputPath,
+      `--template=${templatePath}`,
+      `--lua-filter=${filterPath}`,
+      '--pdf-engine=wkhtmltopdf',
+      ...PDF_ENGINE_OPTIONS.map(option => `--pdf-engine-opt=${option}`),
+      '-o',
+      outputPath,
+    ]);
 
     return await readFile(outputPath);
   } finally {
