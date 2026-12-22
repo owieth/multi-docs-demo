@@ -89,16 +89,18 @@ describe('POST /api/convert', () => {
     }
   );
 
-  it('returns 500 when the conversion fails', async () => {
+  it('returns a generic 500 and logs the cause when the conversion fails', async () => {
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => {});
-    vi.mocked(convertToDocx).mockRejectedValue(new Error('broken'));
+    const failure = new Error('Command failed: pandoc /tmp/input.md');
+    vi.mocked(convertToDocx).mockRejectedValue(failure);
 
     const response = await post(validBody);
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ error: expect.any(String) });
+    expect(await response.json()).toEqual({ error: 'Conversion failed' });
+    expect(consoleError).toHaveBeenCalledWith('Conversion error:', failure);
     consoleError.mockRestore();
   });
 });
