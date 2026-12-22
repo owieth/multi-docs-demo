@@ -13,3 +13,6 @@ export const FONTS: string[] = [
 ];
 
 export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+// Formats that both the PDF and the DOCX export can show
+export const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif'];

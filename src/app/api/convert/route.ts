@@ -1,5 +1,6 @@
 import { FONTS, HEX_COLOR } from '@/lib/constants';
 import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
+import { isSupportedImage } from '@/lib/image';
 import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -57,6 +58,13 @@ export async function POST(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: 'Colors must be hex values such as #1e3a5f' },
+        { status: 400 }
+      );
+    }
+
+    if (image && !isSupportedImage(image)) {
+      return NextResponse.json(
+        { error: 'Image must be a valid PNG, JPEG or GIF file' },
         { status: 400 }
       );
     }
