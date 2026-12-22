@@ -15,10 +15,14 @@ export function StyleControls({
     <>
       {/* Font Selector */}
       <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <label className="mb-2 block text-sm font-medium text-zinc-700">
+        <label
+          htmlFor="font-family"
+          className="mb-2 block text-sm font-medium text-zinc-700"
+        >
           Font Family
         </label>
         <select
+          id="font-family"
           value={styles.fontFamily}
           onChange={e =>
             onStylesChange({ ...styles, fontFamily: e.target.value })
@@ -36,12 +40,16 @@ export function StyleControls({
       {/* Color Pickers */}
       <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
         <div className="mb-4">
-          <label className="mb-2 block text-sm font-medium text-zinc-700">
+          <label
+            htmlFor="primary-color"
+            className="mb-2 block text-sm font-medium text-zinc-700"
+          >
             H1 Color (Primary)
           </label>
           <div className="flex items-center gap-3">
             <input
               type="color"
+              aria-label="Pick primary heading color"
               value={styles.primaryColor}
               onChange={e =>
                 onStylesChange({ ...styles, primaryColor: e.target.value })
@@ -49,6 +57,7 @@ export function StyleControls({
               className="size-10 cursor-pointer rounded border border-zinc-300"
             />
             <input
+              id="primary-color"
               type="text"
               value={styles.primaryColor}
               onChange={e =>
@@ -60,12 +69,16 @@ export function StyleControls({
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium text-zinc-700">
+          <label
+            htmlFor="secondary-color"
+            className="mb-2 block text-sm font-medium text-zinc-700"
+          >
             H2 Color (Secondary)
           </label>
           <div className="flex items-center gap-3">
             <input
               type="color"
+              aria-label="Pick secondary heading color"
               value={styles.secondaryColor}
               onChange={e =>
                 onStylesChange({ ...styles, secondaryColor: e.target.value })
@@ -73,6 +86,7 @@ export function StyleControls({
               className="size-10 cursor-pointer rounded border border-zinc-300"
             />
             <input
+              id="secondary-color"
               type="text"
               value={styles.secondaryColor}
               onChange={e =>
