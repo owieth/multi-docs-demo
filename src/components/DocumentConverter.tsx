@@ -100,9 +100,7 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
       const a = document.createElement('a');
       a.href = url;
       a.download = `document.${format}`;
-      document.body.appendChild(a);
       a.click();
-      document.body.removeChild(a);
       URL.revokeObjectURL(url);
       setExported(format);
     } catch (err) {
