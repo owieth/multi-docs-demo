@@ -2,21 +2,49 @@ import { StyleConfig } from '@/types';
 import { exec } from 'child_process';
 import {
   AlignmentType,
+  BorderStyle,
   Document,
   HeadingLevel,
   ImageRun,
+  INumberingOptions,
+  IRunOptions,
+  ISpacingProperties,
+  LevelFormat,
   Packer,
   Paragraph,
   ShadingType,
+  Table,
+  TableCell,
+  TableRow,
   TextRun,
+  WidthType,
 } from 'docx';
-import { readFile, unlink, writeFile } from 'fs/promises';
-import { marked, Token, Tokens } from 'marked';
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
+import { SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 const execAsync = promisify(exec);
+
+// The PDF engine only renders self-contained documents. Pandoc enables local
+// file access by default, so it has to be disabled explicitly, and the proxy
+// points at a closed port so that no network request can leave the engine.
+const PDF_ENGINE_OPTIONS = [
+  '--disable-local-file-access',
+  '--disable-javascript',
+  '--proxy',
+  'http://127.0.0.1:1',
+  '--margin-top',
+  '25',
+  '--margin-bottom',
+  '25',
+  '--margin-left',
+  '25',
+  '--margin-right',
+  '25',
+];
 
 export interface ConvertOptions {
   markdown: string;
@@ -32,6 +60,47 @@ export function hexToDocxColor(hex: string): string {
   return hex.replace('#', '');
 }
 
+// Replace every image placeholder, or remove them all when there is no image
+function processImagePlaceholders(
+  markdown: string,
+  replacement: string | undefined
+): string {
+  if (!replacement) {
+    return markdown.replace(
+      /(?:!\[image\]\(placeholder\)|\[IMAGE_PLACEHOLDER\])\n?/gi,
+      ''
+    );
+  }
+
+  return markdown.replace(
+    /!\[image\]\(placeholder\)|\[IMAGE_PLACEHOLDER\]/gi,
+    () => replacement
+  );
+}
+
+// Replace font file URLs with data URIs, the PDF engine has no network access
+async function embedFontFiles(css: string): Promise<string> {
+  const urls = new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)'"\s]+/g));
+  const files = await Promise.all(
+    [...urls].map(async url => {
+      const response = await fetch(url, { redirect: 'error' });
+      if (!response.ok) {
+        throw new Error(`Font file request failed: ${response.status}`);
+      }
+      const data = Buffer.from(await response.arrayBuffer());
+      return {
+        url,
+        dataUri: `data:font/ttf;base64,${data.toString('base64')}`,
+      };
+    })
+  );
+
+  return files.reduce(
+    (result, { url, dataUri }) => result.replaceAll(url, dataUri),
+    css
+  );
+}
+
 // Fetch Google Font CSS and return it for embedding
 async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   const fontName = encodeURIComponent(fontFamily);
@@ -40,13 +109,13 @@ async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   try {
     const response = await fetch(url, {
       headers: {
-        // Use a user agent that gets woff2 format
+        // Use a user agent that gets TrueType files
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
     });
     if (response.ok) {
-      return await response.text();
+      return await embedFontFiles(await response.text());
     }
   } catch {
     // Fallback if fetch fails
@@ -55,8 +124,13 @@ async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   return '';
 }
 
+// "$" starts a variable or partial in pandoc templates
+function escapeTemplateSyntax(value: string): string {
+  return value.replaceAll('$', '$$$$');
+}
+
 function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
-  return `<!DOCTYPE html>
+  const head = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -198,7 +272,9 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
     strong { font-weight: 600; }
     em { font-style: italic; }
   </style>
-</head>
+</head>`;
+
+  return `${escapeTemplateSyntax(head)}
 <body>
 $body$
 </body>
@@ -208,32 +284,17 @@ $body$
 export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
 
-  const inputPath = join(tmpdir(), `input-${Date.now()}.md`);
-  const templatePath = join(tmpdir(), `template-${Date.now()}.html`);
-  const outputPath = join(tmpdir(), `output-${Date.now()}.pdf`);
+  const workDir = await mkdtemp(join(tmpdir(), 'convert-'));
+  const inputPath = join(workDir, 'input.md');
+  const templatePath = join(workDir, 'template.html');
+  const filterPath = join(workDir, 'filter.lua');
+  const outputPath = join(workDir, 'output.pdf');
 
   try {
-    let processedMarkdown = markdown;
-    if (image) {
-      const imgMarkdown = `![image](data:${image.mimeType};base64,${image.base64})`;
-      processedMarkdown = markdown.replace(
-        /!\[image\]\(placeholder\)/gi,
-        imgMarkdown
-      );
-      processedMarkdown = processedMarkdown.replace(
-        /\[IMAGE_PLACEHOLDER\]/gi,
-        imgMarkdown
-      );
-    } else {
-      processedMarkdown = markdown.replace(
-        /!\[image\]\(placeholder\)\n?/gi,
-        ''
-      );
-      processedMarkdown = processedMarkdown.replace(
-        /\[IMAGE_PLACEHOLDER\]\n?/gi,
-        ''
-      );
-    }
+    const processedMarkdown = processImagePlaceholders(
+      markdown,
+      image && `![image](data:${image.mimeType};base64,${image.base64})`
+    );
 
     // Fetch Google Font CSS for embedding
     const fontCSS = await fetchGoogleFontCSS(styles.fontFamily);
@@ -241,50 +302,129 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
     await writeFile(inputPath, processedMarkdown, 'utf-8');
     await writeFile(templatePath, generateStyledHtml(fontCSS, styles), 'utf-8');
 
+    await writeFile(filterPath, SELF_CONTAINED_FILTER, 'utf-8');
+
+    const engineOptions = PDF_ENGINE_OPTIONS.map(
+      option => `--pdf-engine-opt=${option}`
+    ).join(' ');
+
     await execAsync(
-      `pandoc "${inputPath}" --template="${templatePath}" --pdf-engine=wkhtmltopdf --pdf-engine-opt=--enable-local-file-access --pdf-engine-opt=--no-stop-slow-scripts --pdf-engine-opt=--javascript-delay --pdf-engine-opt=1000 --pdf-engine-opt=--margin-top --pdf-engine-opt=25 --pdf-engine-opt=--margin-bottom --pdf-engine-opt=25 --pdf-engine-opt=--margin-left --pdf-engine-opt=25 --pdf-engine-opt=--margin-right --pdf-engine-opt=25 -o "${outputPath}"`
+      `pandoc "${inputPath}" --template="${templatePath}" --lua-filter="${filterPath}" --pdf-engine=wkhtmltopdf ${engineOptions} -o "${outputPath}"`
     );
 
     return await readFile(outputPath);
   } finally {
-    await Promise.allSettled([
-      unlink(inputPath),
-      unlink(templatePath),
-      unlink(outputPath),
-    ]);
+    await rm(workDir, { recursive: true, force: true });
   }
 }
 
-// Parse inline tokens to TextRun array
+type InlineOptions = Pick<
+  IRunOptions,
+  'bold' | 'italics' | 'strike' | 'color' | 'size'
+>;
+
+type ImageMap = Map<string, Buffer>;
+
+const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
+
+// Collect embeddable images, keyed by placeholder or data URI
+function collectImages(
+  tokens: TokensList,
+  uploadedImage: ConvertOptions['image']
+): ImageMap {
+  const images: ImageMap = new Map();
+
+  if (uploadedImage) {
+    images.set(IMAGE_PLACEHOLDER, Buffer.from(uploadedImage.base64, 'base64'));
+  }
+
+  marked.walkTokens(tokens, token => {
+    if (token.type !== 'image') return;
+    const base64 = /^data:image\/[^,]*;base64,(.+)$/i.exec(token.href)?.[1];
+    if (base64) images.set(token.href, Buffer.from(base64, 'base64'));
+  });
+
+  return images;
+}
+
+function createImageRun(data: Buffer): ImageRun {
+  return new ImageRun({
+    data,
+    transformation: { width: 400, height: 300 },
+    type: 'png',
+  });
+}
+
+function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
+  if (tokens?.length !== 1) return false;
+  const [token] = tokens;
+  return images.has(token.type === 'image' ? token.href : token.raw);
+}
+
+// Parse inline tokens to text and image runs
 export function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
-  baseOptions: Partial<{ bold: boolean; italics: boolean }> = {}
-): TextRun[] {
+  images: ImageMap,
+  baseOptions: InlineOptions = {}
+): (TextRun | ImageRun)[] {
   if (!tokens) return [];
 
-  const runs: TextRun[] = [];
+  const runs: (TextRun | ImageRun)[] = [];
+
+  const pushText = (text: string) => {
+    if (!text) return;
+    runs.push(
+      new TextRun({
+        text,
+        font: styles.fontFamily,
+        size: 22, // 11pt
+        ...baseOptions,
+      })
+    );
+  };
 
   for (const token of tokens) {
     if (token.type === 'text') {
+      const uploadedImage = images.get(IMAGE_PLACEHOLDER);
+      const parts = uploadedImage
+        ? token.text.split(IMAGE_PLACEHOLDER)
+        : [token.text];
+      parts.forEach((part: string, index: number) => {
+        if (index > 0 && uploadedImage)
+          runs.push(createImageRun(uploadedImage));
+        pushText(part);
+      });
+    } else if (token.type === 'escape') {
+      pushText(token.text);
+    } else if (token.type === 'br') {
+      runs.push(new TextRun({ break: 1 }));
+    } else if (token.type === 'checkbox') {
+      pushText((token as Tokens.Checkbox).checked ? '☑ ' : '☐ ');
+    } else if (token.type === 'image') {
+      const image = images.get(token.href);
+      if (image) {
+        runs.push(createImageRun(image));
+      } else {
+        pushText(token.text);
+      }
+    } else if (token.type === 'del') {
       runs.push(
-        new TextRun({
-          text: token.text,
-          font: styles.fontFamily,
-          size: 22, // 11pt
+        ...parseInlineTokens((token as Tokens.Del).tokens, styles, images, {
           ...baseOptions,
+          strike: true,
         })
       );
     } else if (token.type === 'strong') {
       runs.push(
-        ...parseInlineTokens((token as Tokens.Strong).tokens, styles, {
+        ...parseInlineTokens((token as Tokens.Strong).tokens, styles, images, {
           ...baseOptions,
           bold: true,
         })
       );
     } else if (token.type === 'em') {
       runs.push(
-        ...parseInlineTokens((token as Tokens.Em).tokens, styles, {
+        ...parseInlineTokens((token as Tokens.Em).tokens, styles, images, {
           ...baseOptions,
           italics: true,
         })
@@ -300,7 +440,12 @@ export function parseInlineTokens(
       );
     } else if (token.type === 'link') {
       runs.push(
-        ...parseInlineTokens((token as Tokens.Link).tokens, styles, baseOptions)
+        ...parseInlineTokens(
+          (token as Tokens.Link).tokens,
+          styles,
+          images,
+          baseOptions
+        )
       );
     }
   }
@@ -308,27 +453,137 @@ export function parseInlineTokens(
   return runs;
 }
 
-export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
-  const { markdown, styles, image } = options;
+interface BlockContext {
+  styles: StyleConfig;
+  images: ImageMap;
+  numbering: INumberingOptions['config'][number][];
+  indent: number; // twips
+  listLevel: number;
+  textOptions: InlineOptions;
+  paragraphSpacing: ISpacingProperties;
+}
 
-  // Process markdown to handle image placeholder
-  let processedMarkdown = markdown;
-  if (!image) {
-    processedMarkdown = markdown.replace(/!\[image\]\(placeholder\)\n?/gi, '');
-    processedMarkdown = processedMarkdown.replace(
-      /\[IMAGE_PLACEHOLDER\]\n?/gi,
-      ''
-    );
-  } else {
-    processedMarkdown = markdown.replace(
-      /!\[image\]\(placeholder\)/gi,
-      '[IMAGE_PLACEHOLDER]'
-    );
+const RULE_BORDER = { style: BorderStyle.SINGLE, size: 6, color: 'dddddd' }; // 0.75pt
+const PAGE_MARGIN = 1440; // 1 inch = 1440 twips
+const CONTENT_WIDTH = 11906 - 2 * PAGE_MARGIN; // A4, the docx default
+const MIN_TABLE_WIDTH = 1440;
+const QUOTE_INDENT = 480;
+const LIST_INDENT = 720;
+const LIST_MARKER_WIDTH = 360;
+const MAX_LIST_LEVEL = 8; // Word supports levels 0 to 8
+
+function renderList(
+  list: Tokens.List,
+  context: BlockContext
+): (Paragraph | Table)[] {
+  const { styles, images, numbering, listLevel, textOptions } = context;
+  const level = Math.min(listLevel, MAX_LIST_LEVEL);
+  const indent =
+    context.indent + (listLevel <= MAX_LIST_LEVEL ? LIST_INDENT : 0);
+  const itemContext = { ...context, indent, listLevel: listLevel + 1 };
+
+  // Every ordered list gets its own definition so that numbering restarts
+  const reference = `ordered-list-${numbering.length}`;
+  if (list.ordered) {
+    numbering.push({
+      reference,
+      levels: [
+        {
+          level,
+          format: LevelFormat.DECIMAL,
+          text: `%${level + 1}.`,
+          start: Number(list.start),
+        },
+      ],
+    });
   }
 
-  // Parse markdown to tokens
-  const tokens = marked.lexer(processedMarkdown);
-  const children: Paragraph[] = [];
+  return list.items.flatMap(item => {
+    const checkbox = item.tokens.filter(token => token.type === 'checkbox');
+    const blocks = item.tokens.filter(token => token.type !== 'checkbox');
+    const [first, ...rest] = blocks;
+    const startsWithText =
+      first?.type === 'text' || first?.type === 'paragraph';
+    const inlineTokens = startsWithText ? (first as Tokens.Text).tokens : [];
+
+    return [
+      new Paragraph({
+        children: parseInlineTokens(
+          [...checkbox, ...(inlineTokens ?? [])],
+          styles,
+          images,
+          textOptions
+        ),
+        ...(list.ordered
+          ? { numbering: { reference, level } }
+          : { bullet: { level } }),
+        indent: { left: indent, hanging: LIST_MARKER_WIDTH },
+        spacing: { after: 60, line: 360 },
+      }),
+      ...renderBlocks(startsWithText ? rest : blocks, itemContext),
+    ];
+  });
+}
+
+function renderTable(table: Tokens.Table, context: BlockContext): Table {
+  const { styles, images, textOptions } = context;
+  const width = Math.max(CONTENT_WIDTH - context.indent, MIN_TABLE_WIDTH);
+  const columnWidth = Math.floor(width / table.header.length);
+
+  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) =>
+    new TableRow({
+      tableHeader: isHeader,
+      cantSplit: true,
+      children: cells.map(
+        cell =>
+          new TableCell({
+            width: { size: columnWidth, type: WidthType.DXA },
+            shading: isHeader
+              ? { type: ShadingType.CLEAR, fill: 'f4f4f5' }
+              : undefined,
+            children: [
+              new Paragraph({
+                alignment: cell.align ?? undefined,
+                children: parseInlineTokens(cell.tokens, styles, images, {
+                  ...textOptions,
+                  ...(isHeader && {
+                    bold: true,
+                    color: hexToDocxColor(styles.primaryColor),
+                  }),
+                }),
+              }),
+            ],
+          })
+      ),
+    });
+
+  return new Table({
+    width: { size: columnWidth * table.header.length, type: WidthType.DXA },
+    columnWidths: table.header.map(() => columnWidth),
+    indent: { size: context.indent, type: WidthType.DXA },
+    margins: { top: 150, bottom: 150, left: 180, right: 180 },
+    borders: {
+      top: RULE_BORDER,
+      bottom: RULE_BORDER,
+      left: RULE_BORDER,
+      right: RULE_BORDER,
+      insideHorizontal: RULE_BORDER,
+      insideVertical: RULE_BORDER,
+    },
+    rows: [
+      renderRow(table.header, true),
+      ...table.rows.map(row => renderRow(row, false)),
+    ],
+  });
+}
+
+function renderBlocks(
+  tokens: Token[],
+  context: BlockContext
+): (Paragraph | Table)[] {
+  const { styles, images, textOptions, paragraphSpacing } = context;
+  const indent = context.indent ? { left: context.indent } : undefined;
+  const children: (Paragraph | Table)[] = [];
 
   const primaryColor = hexToDocxColor(styles.primaryColor);
   const secondaryColor = hexToDocxColor(styles.secondaryColor);
@@ -343,64 +598,40 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
       children.push(
         new Paragraph({
-          children: [
-            new TextRun({
-              text: heading.text,
-              bold: true,
-              font: styles.fontFamily,
-              size,
-              color,
-            }),
-          ],
+          children: parseInlineTokens(heading.tokens, styles, images, {
+            ...textOptions,
+            bold: true,
+            size,
+            color,
+          }),
           heading: isH1
             ? HeadingLevel.HEADING_1
             : isH2
               ? HeadingLevel.HEADING_2
               : HeadingLevel.HEADING_3,
+          indent,
           spacing: { before: 240, after: 120 }, // 12pt before, 6pt after
         })
       );
-    } else if (token.type === 'paragraph') {
-      const para = token as Tokens.Paragraph;
+    } else if (token.type === 'paragraph' || token.type === 'text') {
+      const para = token as Tokens.Paragraph | Tokens.Text;
 
-      // Check for image placeholder
-      if (para.text === '[IMAGE_PLACEHOLDER]' && image) {
-        try {
-          children.push(
-            new Paragraph({
-              children: [
-                new ImageRun({
-                  data: Buffer.from(image.base64, 'base64'),
-                  transformation: { width: 400, height: 300 },
-                  type: 'png',
-                }),
-              ],
-              alignment: AlignmentType.CENTER,
-              spacing: { before: 200, after: 200 },
-            })
-          );
-        } catch {
-          // Skip image if it fails
-        }
-      } else {
-        children.push(
-          new Paragraph({
-            children: parseInlineTokens(para.tokens, styles),
-            spacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
-          })
-        );
-      }
+      const imageOnly = isImageOnly(para.tokens, images);
+
+      children.push(
+        new Paragraph({
+          children: parseInlineTokens(para.tokens, styles, images, textOptions),
+          indent,
+          ...(imageOnly
+            ? {
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 200, after: 200 },
+              }
+            : { spacing: paragraphSpacing }),
+        })
+      );
     } else if (token.type === 'list') {
-      const list = token as Tokens.List;
-      for (const item of list.items) {
-        children.push(
-          new Paragraph({
-            children: parseInlineTokens(item.tokens, styles),
-            bullet: { level: 0 },
-            spacing: { after: 60, line: 360 },
-          })
-        );
-      }
+      children.push(...renderList(token as Tokens.List, context));
     } else if (token.type === 'code') {
       const code = token as Tokens.Code;
       // Split code by lines for proper rendering
@@ -415,45 +646,74 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
                 size: 20,
               }),
             ],
+            indent,
             spacing: { after: 0 },
             shading: { type: ShadingType.SOLID, fill: 'f4f4f5' },
           })
         );
       }
+    } else if (token.type === 'table') {
+      children.push(
+        renderTable(token as Tokens.Table, context),
+        new Paragraph({ spacing: { after: 0 } }) // Word merges adjacent tables
+      );
+    } else if (token.type === 'hr') {
+      children.push(
+        new Paragraph({
+          border: { bottom: RULE_BORDER },
+          indent,
+          spacing: { before: 180, after: 360 },
+        })
+      );
     } else if (token.type === 'blockquote') {
-      const quote = token as Tokens.Blockquote;
-      for (const t of quote.tokens) {
-        if (t.type === 'paragraph') {
-          children.push(
-            new Paragraph({
-              children: [
-                new TextRun({
-                  text: (t as Tokens.Paragraph).text,
-                  italics: true,
-                  font: styles.fontFamily,
-                  size: 22,
-                  color: '4a4a4a',
-                }),
-              ],
-              indent: { left: 480 },
-              spacing: { before: 120, after: 120, line: 360 },
-            })
-          );
-        }
-      }
+      children.push(
+        ...renderBlocks((token as Tokens.Blockquote).tokens, {
+          ...context,
+          indent: context.indent + QUOTE_INDENT,
+          textOptions: { ...textOptions, italics: true, color: '4a4a4a' },
+          paragraphSpacing: { ...paragraphSpacing, before: 120 },
+        })
+      );
     }
   }
 
+  return children;
+}
+
+export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
+  const { markdown, styles, image } = options;
+
+  const processedMarkdown = processImagePlaceholders(
+    markdown,
+    image && '[IMAGE_PLACEHOLDER]'
+  );
+
+  // Parse markdown to tokens
+  const tokens = marked.lexer(processedMarkdown);
+  const images = collectImages(tokens, image);
+
+  const numbering: BlockContext['numbering'] = [];
+  const children = renderBlocks(tokens, {
+    styles,
+    images,
+    numbering,
+    indent: 0,
+    listLevel: 0,
+    textOptions: {},
+    paragraphSpacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
+  });
+
   const doc = new Document({
+    numbering: { config: numbering },
     sections: [
       {
         properties: {
           page: {
             margin: {
-              top: 1440, // 1 inch = 1440 twips
-              right: 1440,
-              bottom: 1440,
-              left: 1440,
+              top: PAGE_MARGIN,
+              right: PAGE_MARGIN,
+              bottom: PAGE_MARGIN,
+              left: PAGE_MARGIN,
             },
           },
         },
