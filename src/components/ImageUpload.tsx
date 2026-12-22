@@ -17,6 +17,13 @@ function validateImage(file: File): string | null {
   return null;
 }
 
+function formatFileSize(bytes: number): string {
+  const kilobytes = bytes / 1024;
+  if (kilobytes < 1) return `${bytes} B`;
+  if (kilobytes < 1000) return `${Math.round(kilobytes)} KB`;
+  return `${(kilobytes / 1024).toFixed(1)} MB`;
+}
+
 interface ImageUploadProps {
   image: UploadedImage | null;
   onImageChange: (image: UploadedImage | null) => void;
@@ -67,6 +74,8 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
         base64,
         mimeType: file.type,
         preview: result,
+        name: file.name,
+        size: file.size,
       });
     };
     reader.onerror = () => {
@@ -99,6 +108,12 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
             alt="Preview"
             className="h-32 w-full rounded-md border border-zinc-200 object-cover"
           />
+          <p className="flex justify-between gap-3 text-xs">
+            <span className="wrap-anywhere text-zinc-700">{image.name}</span>
+            <span className="shrink-0 text-zinc-500 tabular-nums">
+              {formatFileSize(image.size)}
+            </span>
+          </p>
           <button
             onClick={removeImage}
             className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
