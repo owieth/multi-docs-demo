@@ -415,6 +415,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
   const images = collectImages(tokens, image);
+
   const children: Paragraph[] = [];
 
   const primaryColor = hexToDocxColor(styles.primaryColor);
