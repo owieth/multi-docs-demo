@@ -48,7 +48,7 @@ const PDF_ENGINE_OPTIONS = [
   '25',
 ];
 
-const PDF_TIMEOUT_MS = 30_000;
+const EXPORT_TIMEOUT_MS = 30_000;
 
 // Stands for the uploaded image until the images are checked, so that using the
 // placeholder many times does not copy the image data
@@ -408,7 +408,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
     await writeFile(join(workDir, IMAGE_LIST_FILE), '');
     await mkdir(imageDir);
 
-    const deadline = Date.now() + PDF_TIMEOUT_MS;
+    const deadline = Date.now() + EXPORT_TIMEOUT_MS;
     const run = (file: string, args: string[]) =>
       runProcess(
         file,
@@ -458,7 +458,7 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
-type ImageMap = Map<string, EmbeddedImage | null>;
+type ImageMap = Map<string, ImageRun | null>;
 
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
@@ -473,10 +473,11 @@ const MAX_INPUT_PIXELS = 25_000_000;
 // PDF images above MAX_INPUT_PIXELS are scaled down to SCALED_PIXELS, which is
 // still sharp in print at full page width. sharp needs far less memory for that
 // than the PDF engine for the original. The limit covers 50-megapixel phones.
+// DOCX shows a note instead of images above MAX_INPUT_PIXELS.
 const MAX_SCALABLE_PIXELS = 51_000_000;
 const SCALED_PIXELS = 12_000_000;
 
-// sharp cannot be stopped from outside, so the work on one PDF image is limited.
+// sharp cannot be stopped from outside, so the work on one image is limited.
 // Longer sides are slow to scale, and JPEG files cannot have them anyway. The
 // timeout of sharp only starts after all scans of a progressive JPEG are read,
 // which are usually about ten.
@@ -516,12 +517,23 @@ const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
 // An image, or all images of a document together, have too many pixels
 export class ImageLimitError extends Error {}
 
+export class ExportTimeoutError extends Error {
+  constructor() {
+    super(
+      `The export took longer than ${EXPORT_TIMEOUT_MS / 1000} seconds, please try again with less content or fewer images`
+    );
+  }
+}
+
 // Check the type and size of an image without decoding it
 async function openImage(
   source: Buffer,
   budget: { pixels: number },
-  maxPixels: number
+  deadline: number
 ) {
+  if (budget.pixels < MIN_IMAGE_COST) {
+    throw new ImageLimitError(DOCUMENT_LIMIT_MESSAGE);
+  }
   budget.pixels -= MIN_IMAGE_COST;
 
   const header = source.toString('latin1', 0, 12);
@@ -534,9 +546,9 @@ async function openImage(
   const { format, orientation = 1, autoOrient } = await image.metadata();
   const { width, height } = autoOrient;
 
-  if (width * height > maxPixels) {
+  if (width * height > MAX_SCALABLE_PIXELS) {
     throw new ImageLimitError(
-      `Images must not have more than ${maxPixels / 1_000_000} megapixels`
+      `Images must not have more than ${MAX_SCALABLE_PIXELS / 1_000_000} megapixels`
     );
   }
 
@@ -546,28 +558,6 @@ async function openImage(
   }
   budget.pixels -= extraCost;
 
-  return { image, format, orientation, width, height };
-}
-
-function countJpegScans(source: Buffer): number {
-  return source.toString('latin1').split('\xff\xda').length - 1;
-}
-
-// The PDF engine only gets PNG and JPEG files with a known size
-async function loadPdfImage(
-  source: Buffer,
-  budget: { pixels: number },
-  deadline: number
-): Promise<{ data: Buffer; type: 'jpg' | 'png' }> {
-  if (budget.pixels < MIN_IMAGE_COST) {
-    throw new ImageLimitError(DOCUMENT_LIMIT_MESSAGE);
-  }
-
-  const { image, format, width, height } = await openImage(
-    source,
-    budget,
-    MAX_SCALABLE_PIXELS
-  );
   if (Math.max(width, height) > MAX_IMAGE_SIDE) {
     throw new ImageLimitError(
       `Images must not be wider or higher than ${MAX_IMAGE_SIDE} pixels`
@@ -578,6 +568,26 @@ async function loadPdfImage(
   image.timeout({
     seconds: Math.min(MAX_IMAGE_SECONDS, Math.max(1, secondsLeft)),
   });
+
+  return { image, format, orientation, width, height };
+}
+
+function checkJpegScans(source: Buffer) {
+  const scans = source.toString('latin1').split('\xff\xda').length - 1;
+  if (scans > MAX_JPEG_SCANS) throw new Error('JPEG has too many scans');
+}
+
+// The PDF engine only gets PNG and JPEG files with a known size
+async function loadPdfImage(
+  source: Buffer,
+  budget: { pixels: number },
+  deadline: number
+): Promise<{ data: Buffer; type: 'jpg' | 'png' }> {
+  const { image, format, width, height } = await openImage(
+    source,
+    budget,
+    deadline
+  );
   const type = format === 'jpeg' ? 'jpg' : 'png';
 
   if (width * height <= MAX_INPUT_PIXELS) {
@@ -585,9 +595,7 @@ async function loadPdfImage(
     return { data: isSupported ? source : await image.png().toBuffer(), type };
   }
 
-  if (type === 'jpg' && countJpegScans(source) > MAX_JPEG_SCANS) {
-    throw new Error('JPEG has too many scans');
-  }
+  if (type === 'jpg') checkJpegScans(source);
 
   const scale = Math.sqrt(SCALED_PIXELS / (width * height));
   const scaled = image
@@ -603,13 +611,20 @@ async function loadPdfImage(
 
 async function loadImage(
   source: Buffer,
-  budget: { pixels: number }
+  budget: { pixels: number },
+  deadline: number
 ): Promise<EmbeddedImage> {
   const { image, format, orientation, width, height } = await openImage(
     source,
     budget,
-    MAX_INPUT_PIXELS
+    deadline
   );
+  if (width * height > MAX_INPUT_PIXELS) {
+    throw new Error(
+      `Image has more than ${MAX_INPUT_PIXELS / 1_000_000} megapixels`
+    );
+  }
+  if (format === 'jpeg') checkJpegScans(source);
 
   const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
   const size = {
@@ -619,7 +634,9 @@ async function loadImage(
 
   const type = EMBEDDABLE_TYPES[format];
   if (type && orientation === 1) {
-    await image.stats(); // Decodes every pixel, so truncated files throw
+    // Decodes every pixel, so truncated files throw. The timeout does not apply
+    // here, but the checks above keep this short.
+    await image.stats();
     return { data: source, type, ...size };
   }
 
@@ -634,16 +651,27 @@ async function loadImage(
     : { data: await upright.png().toBuffer(), type: 'png', ...size };
 }
 
+function checkDocxDeadline(deadline: number) {
+  if (Date.now() >= deadline) throw new ExportTimeoutError();
+}
+
 // Load images, keyed by placeholder or data URI, with null for failures
 async function loadImages(
   tokens: TokensList,
-  uploadedImage: ConvertOptions['image']
+  uploadedImage: ConvertOptions['image'],
+  deadline: number
 ): Promise<ImageMap> {
   const sources = new Map<string, string>();
 
-  if (uploadedImage) sources.set(IMAGE_PLACEHOLDER, uploadedImage.base64);
-
   marked.walkTokens(tokens, token => {
+    if (
+      uploadedImage &&
+      token.type === 'text' &&
+      !token.tokens &&
+      token.text.includes(IMAGE_PLACEHOLDER)
+    ) {
+      sources.set(IMAGE_PLACEHOLDER, uploadedImage.base64);
+    }
     if (token.type !== 'image') return;
     const base64 = /^data:image\/[^,]*;base64,(.+)$/i.exec(token.href)?.[1];
     if (base64) sources.set(token.href, base64);
@@ -652,19 +680,24 @@ async function loadImages(
   const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
   for (const [key, base64] of sources) {
-    if (budget.pixels < MIN_IMAGE_COST) {
-      console.error('Too many images for one DOCX, skipping the rest');
-      break;
-    }
+    checkDocxDeadline(deadline);
     try {
-      images.set(key, await loadImage(Buffer.from(base64, 'base64'), budget));
+      const image = await loadImage(
+        Buffer.from(base64, 'base64'),
+        budget,
+        deadline
+      );
+      images.set(key, createImageRun(image));
     } catch (error) {
+      if (error instanceof ImageLimitError) throw error;
       console.error('Could not embed image in DOCX:', error);
     }
   }
   return images;
 }
 
+// The docx library hashes the whole image here, so every use of an image shares
+// one run. The library still gives each use its own id.
 function createImageRun({
   data,
   type,
@@ -703,9 +736,9 @@ export function parseInlineTokens(
     );
   };
 
-  const pushImage = (image: EmbeddedImage | null) => {
+  const pushImage = (image: ImageRun | null) => {
     if (image) {
-      runs.push(createImageRun(image));
+      runs.push(image);
     } else {
       pushText(IMAGE_FAILED_TEXT);
     }
@@ -787,6 +820,7 @@ interface BlockContext {
   indent: number; // twips
   listLevel: number;
   textOptions: InlineOptions;
+  checkTime: () => void; // Throws when the export takes too long
   paragraphSpacing: ISpacingProperties;
 }
 
@@ -803,7 +837,8 @@ function renderList(
   list: Tokens.List,
   context: BlockContext
 ): (Paragraph | Table)[] {
-  const { styles, images, numbering, listLevel, textOptions } = context;
+  const { styles, images, numbering, listLevel, textOptions, checkTime } =
+    context;
   const level = Math.min(listLevel, MAX_LIST_LEVEL);
   const indent =
     context.indent + (listLevel <= MAX_LIST_LEVEL ? LIST_INDENT : 0);
@@ -826,6 +861,7 @@ function renderList(
   }
 
   return list.items.flatMap(item => {
+    checkTime();
     const checkbox = item.tokens.filter(token => token.type === 'checkbox');
     const blocks = item.tokens.filter(token => token.type !== 'checkbox');
     const [first, ...rest] = blocks;
@@ -853,12 +889,13 @@ function renderList(
 }
 
 function renderTable(table: Tokens.Table, context: BlockContext): Table {
-  const { styles, images, textOptions } = context;
+  const { styles, images, textOptions, checkTime } = context;
   const width = Math.max(CONTENT_WIDTH - context.indent, MIN_TABLE_WIDTH);
   const columnWidth = Math.floor(width / table.header.length);
 
-  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) =>
-    new TableRow({
+  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) => {
+    checkTime();
+    return new TableRow({
       tableHeader: isHeader,
       cantSplit: true,
       children: cells.map(
@@ -883,6 +920,7 @@ function renderTable(table: Tokens.Table, context: BlockContext): Table {
           })
       ),
     });
+  };
 
   return new Table({
     width: { size: columnWidth * table.header.length, type: WidthType.DXA },
@@ -908,7 +946,7 @@ function renderBlocks(
   tokens: Token[],
   context: BlockContext
 ): (Paragraph | Table)[] {
-  const { styles, images, textOptions, paragraphSpacing } = context;
+  const { styles, images, textOptions, checkTime, paragraphSpacing } = context;
   const indent = context.indent ? { left: context.indent } : undefined;
   const children: (Paragraph | Table)[] = [];
 
@@ -916,6 +954,7 @@ function renderBlocks(
   const secondaryColor = hexToDocxColor(styles.secondaryColor);
 
   for (const token of tokens) {
+    checkTime();
     if (token.type === 'heading') {
       const heading = token as Tokens.Heading;
       const isH1 = heading.depth === 1;
@@ -1009,6 +1048,8 @@ function renderBlocks(
 
 export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
+  const deadline = Date.now() + EXPORT_TIMEOUT_MS;
+  const checkTime = () => checkDocxDeadline(deadline);
 
   const processedMarkdown = processImagePlaceholders(
     markdown,
@@ -1017,7 +1058,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
-  const images = await loadImages(tokens, image);
+  const images = await loadImages(tokens, image, deadline);
 
   const numbering: BlockContext['numbering'] = [];
   const children = renderBlocks(tokens, {
@@ -1027,9 +1068,11 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
     indent: 0,
     listLevel: 0,
     textOptions: {},
+    checkTime,
     paragraphSpacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
   });
 
+  checkTime();
   const doc = new Document({
     numbering: { config: numbering },
     sections: [

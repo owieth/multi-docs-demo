@@ -1,12 +1,14 @@
 import type { StyleConfig } from '@/types';
-import { Document, Packer, Paragraph } from 'docx';
+import { Document, ImageRun, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp from 'sharp';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   convertToDocx,
+  ExportTimeoutError,
   hexToDocxColor,
+  ImageLimitError,
   parseInlineTokens,
   type ConvertOptions,
 } from './converter';
@@ -71,6 +73,24 @@ async function readParagraphs(docx: Buffer) {
 
 function solidImage(width: number, height: number) {
   return sharp({ create: { width, height, channels: 3, background: 'blue' } });
+}
+
+function markdownImage(data: Buffer) {
+  return `![x](data:image/png;base64,${data.toString('base64')})`;
+}
+
+// Repeats the last scan of a progressive JPEG with a single color, as a first
+// scan of its coefficients, which decoders accept any number of times
+function withScans(jpeg: Buffer, count: number) {
+  const marker = Buffer.from([0xff, 0xda]);
+  const existing = jpeg.toString('latin1').split('\xff\xda').length - 1;
+  const scan = Buffer.from(jpeg.subarray(jpeg.lastIndexOf(marker), -2));
+  scan[9] = 0;
+  return Buffer.concat([
+    jpeg.subarray(0, -2),
+    ...Array(count - existing).fill(scan),
+    jpeg.subarray(-2),
+  ]);
 }
 
 async function embedImage(data: Buffer) {
@@ -206,6 +226,41 @@ describe('DOCX images', () => {
     }
   );
 
+  it('shares one run between all uses of an image', () => {
+    const run = new ImageRun({
+      type: 'png',
+      data: Buffer.from(PNG_BASE64, 'base64'),
+      transformation: { width: 1, height: 1 },
+    });
+    const text = '[IMAGE_PLACEHOLDER]';
+    const [paragraph] = marked.lexer(text + text) as Tokens.Paragraph[];
+
+    const runs = parseInlineTokens(
+      paragraph.tokens,
+      styles,
+      new Map([[text, run]])
+    );
+
+    expect(runs).toHaveLength(2);
+    expect(runs.every(use => use === run)).toBe(true);
+  });
+
+  it('stores an image once and gives each use its own id', async () => {
+    const docx = await convertToDocx({
+      markdown:
+        '[IMAGE_PLACEHOLDER] [IMAGE_PLACEHOLDER]\n\n- [IMAGE_PLACEHOLDER]',
+      styles,
+      image,
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    const ids = [...xml.matchAll(/<wp:docPr id="(\d+)"/g)].map(([, id]) => id);
+    expect(new Set(ids).size).toBe(3);
+    expect(new Set(xml.match(/r:embed="[^"]+"/g)).size).toBe(1);
+    expect(zip.file(/^word\/media\//)).toHaveLength(1);
+  });
+
   it('embeds data URI images', async () => {
     expect(
       await renderDocx(`a ![dot](data:image/png;base64,${PNG_BASE64})`)
@@ -326,23 +381,140 @@ describe('DOCX images', () => {
     async ({ side, limit }) => {
       const png = await solidImage(side, side).png().toBuffer();
       // A trailing byte makes every image distinct
-      const markdown = Array.from({ length: limit + 1 }, (_, i) => {
-        const data = Buffer.concat([png, Buffer.from([i])]).toString('base64');
-        return `![x](data:image/png;base64,${data})`;
-      }).join('\n\n');
+      const images = Array.from({ length: limit + 1 }, (_, i) =>
+        markdownImage(Buffer.concat([png, Buffer.from([i])]))
+      );
 
-      const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const paragraphs = await renderDocx(markdown);
+      const paragraphs = await renderDocx(images.slice(1).join('\n\n'));
 
-      expect(paragraphs.map(p => p.hasImage)).toEqual([
-        ...Array(limit).fill(true),
-        false,
-      ]);
-      expect(paragraphs.at(-1)?.text).toBe('[Image could not be embedded]');
-      expect(logError).toHaveBeenCalledOnce();
-      logError.mockRestore();
+      expect(paragraphs.map(p => p.hasImage)).toEqual(Array(limit).fill(true));
+      await expect(renderDocx(images.join('\n\n'))).rejects.toThrow(
+        ImageLimitError
+      );
     }
   );
+
+  it.each([
+    { width: 1, height: 65_536, message: '65535 pixels' },
+    { width: 8000, height: 6400, message: '51 megapixels' },
+  ])(
+    'rejects an image of $width x $height pixels',
+    { timeout: 20_000 },
+    async ({ width, height, message }) => {
+      const png = await solidImage(width, height).png().toBuffer();
+
+      const docx = renderDocx(markdownImage(png));
+
+      await expect(docx).rejects.toThrow(ImageLimitError);
+      await expect(docx).rejects.toThrow(message);
+    }
+  );
+
+  it.each(['text', '`[IMAGE_PLACEHOLDER]`'])(
+    'ignores the uploaded image when the document is %j',
+    async markdown => {
+      const png = await solidImage(1, 65_536).png().toBuffer();
+
+      const paragraphs = await renderDocx(markdown, {
+        image: { base64: png.toString('base64'), mimeType: 'image/png' },
+      });
+
+      expect(paragraphs).toMatchObject([{ hasImage: false }]);
+    }
+  );
+
+  it.each([
+    { name: 'baseline JPEG', progressive: false },
+    { name: 'progressive JPEG', progressive: true },
+  ])('embeds a usual $name', async ({ progressive }) => {
+    const jpeg = await solidImage(30, 20).jpeg({ progressive }).toBuffer();
+
+    expect((await embedImage(jpeg)).data?.equals(jpeg)).toBe(true);
+  });
+
+  it.each([undefined, 6])(
+    'embeds a JPEG with 100 scans but not with 101 (orientation %j)',
+    async orientation => {
+      const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const jpeg = await solidImage(30, 20)
+        .withMetadata({ orientation })
+        .jpeg({ progressive: true })
+        .toBuffer();
+
+      expect((await embedImage(withScans(jpeg, 100))).data).toBeDefined();
+      expect(logError).not.toHaveBeenCalled();
+      expect((await embedImage(withScans(jpeg, 101))).data).toBeUndefined();
+      expect(logError).toHaveBeenCalledExactlyOnceWith(
+        expect.any(String),
+        new Error('JPEG has too many scans')
+      );
+    }
+  );
+});
+
+describe('DOCX time limit', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    { elapsed: 5_000, seconds: 10 },
+    { elapsed: 27_000, seconds: 3 },
+  ])(
+    'gives an image $seconds seconds after $elapsed ms',
+    async ({ elapsed, seconds }) => {
+      const webp = await solidImage(30, 20).webp().toBuffer();
+      const timeout = vi.spyOn(sharp.prototype, 'timeout');
+      const start = Date.now();
+      vi.spyOn(Date, 'now')
+        .mockReturnValue(start + elapsed)
+        .mockReturnValueOnce(start);
+
+      await renderDocx(markdownImage(webp));
+
+      expect(timeout).toHaveBeenCalledExactlyOnceWith({ seconds });
+    }
+  );
+
+  it.each(['text', `![x](data:image/png;base64,${PNG_BASE64})`])(
+    'stops the export of %j when the time is up',
+    async markdown => {
+      const metadata = vi.spyOn(sharp.prototype, 'metadata');
+      vi.spyOn(Date, 'now').mockReturnValue(30_000).mockReturnValueOnce(0);
+
+      await expect(renderDocx(markdown)).rejects.toThrow(ExportTimeoutError);
+      expect(metadata).not.toHaveBeenCalled();
+    }
+  );
+
+  // The time is read once at the start, then by one check after another
+  it.each([
+    { name: 'before the second block', markdown: '# a\n# b', checks: 1 },
+    { name: 'before the second list item', markdown: '- a\n- b', checks: 2 },
+    { name: 'before a table row', markdown: '|a|\n|-|\n|b|', checks: 2 },
+    { name: 'before the file is written', markdown: '# a\n# b', checks: 2 },
+  ])('stops when the time is up $name', async ({ markdown, checks }) => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    for (let i = 0; i <= checks; i++) now.mockReturnValueOnce(start);
+    now.mockReturnValueOnce(start + 30_000);
+
+    await expect(renderDocx(markdown)).rejects.toThrow(ExportTimeoutError);
+  });
+
+  it('stops when the last image used up the time', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(sharp.prototype, 'stats').mockImplementation(async () => {
+      now = 30_000;
+      throw new Error('timeout');
+    });
+
+    await expect(
+      renderDocx(`![x](data:image/png;base64,${PNG_BASE64})`)
+    ).rejects.toThrow('took longer than 30 seconds');
+  });
 });
 
 describe('convertToDocx', () => {
