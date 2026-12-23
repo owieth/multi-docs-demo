@@ -34,9 +34,15 @@ const rateLimiter = new RateLimiter({ capacity: 30, refillIntervalMs: 2000 });
 
 const BUSY_RETRY_SECONDS = 5;
 
-const pdfExports = new ConcurrencyLimiter(
-  parseLimit(process.env.MAX_CONCURRENT_PDF_EXPORTS, 2)
-);
+// DOCX exports are usually short and small, so PDF exports must not block them
+const limiters = {
+  pdf: new ConcurrencyLimiter(
+    parseLimit(process.env.MAX_CONCURRENT_PDF_EXPORTS, 2)
+  ),
+  docx: new ConcurrencyLimiter(
+    parseLimit(process.env.MAX_CONCURRENT_DOCX_EXPORTS, 2)
+  ),
+};
 
 export async function POST(request: NextRequest) {
   const address = getClientAddress(request.headers);
@@ -48,9 +54,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let format: RequestBody['format'] | undefined;
   try {
     const body = await readJsonBody<RequestBody>(request, MAX_BODY_BYTES);
-    const { markdown, format, styles, image } = body;
+    const { markdown, styles, image } = body;
+    format = body.format;
 
     if (!markdown || typeof markdown !== 'string') {
       return NextResponse.json(
@@ -106,14 +114,11 @@ export async function POST(request: NextRequest) {
       markdown,
       styles,
       image,
+      signal: request.signal,
     };
 
-    const buffer =
-      format === 'pdf'
-        ? await pdfExports.run(() =>
-            convertToPdf({ ...options, signal: request.signal })
-          )
-        : await convertToDocx(options);
+    const convert = format === 'pdf' ? convertToPdf : convertToDocx;
+    const buffer = await limiters[format].run(() => convert(options));
 
     const contentType =
       format === 'pdf'
@@ -137,8 +142,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof ServerBusyError) {
       return NextResponse.json(
         {
-          error:
-            'The server is busy with other PDF exports, please try again in a few seconds',
+          error: `The server is busy with other ${format?.toUpperCase()} exports, please try again in a few seconds`,
         },
         { status: 503, headers: { 'Retry-After': String(BUSY_RETRY_SECONDS) } }
       );
