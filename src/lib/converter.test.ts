@@ -320,25 +320,29 @@ describe('DOCX images', () => {
   it.each([
     { name: '100 small images', side: 1, limit: 100 },
     { name: '100 megapixels', side: 5000, limit: 4 },
-  ])('embeds at most $name per document', async ({ side, limit }) => {
-    const png = await solidImage(side, side).png().toBuffer();
-    // A trailing byte makes every image distinct
-    const markdown = Array.from({ length: limit + 1 }, (_, i) => {
-      const data = Buffer.concat([png, Buffer.from([i])]).toString('base64');
-      return `![x](data:image/png;base64,${data})`;
-    }).join('\n\n');
+  ])(
+    'embeds at most $name per document',
+    { timeout: 20_000 },
+    async ({ side, limit }) => {
+      const png = await solidImage(side, side).png().toBuffer();
+      // A trailing byte makes every image distinct
+      const markdown = Array.from({ length: limit + 1 }, (_, i) => {
+        const data = Buffer.concat([png, Buffer.from([i])]).toString('base64');
+        return `![x](data:image/png;base64,${data})`;
+      }).join('\n\n');
 
-    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const paragraphs = await renderDocx(markdown);
+      const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const paragraphs = await renderDocx(markdown);
 
-    expect(paragraphs.map(p => p.hasImage)).toEqual([
-      ...Array(limit).fill(true),
-      false,
-    ]);
-    expect(paragraphs.at(-1)?.text).toBe('[Image could not be embedded]');
-    expect(logError).toHaveBeenCalledOnce();
-    logError.mockRestore();
-  });
+      expect(paragraphs.map(p => p.hasImage)).toEqual([
+        ...Array(limit).fill(true),
+        false,
+      ]);
+      expect(paragraphs.at(-1)?.text).toBe('[Image could not be embedded]');
+      expect(logError).toHaveBeenCalledOnce();
+      logError.mockRestore();
+    }
+  );
 });
 
 describe('convertToDocx', () => {

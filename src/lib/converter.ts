@@ -19,20 +19,21 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import sharp from 'sharp';
 import { promisify } from 'util';
-import { SELF_CONTAINED_FILTER } from './pandoc-filter';
+import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 const execFileAsync = promisify(execFile);
 
-// The PDF engine only renders self-contained documents. Pandoc enables local
-// file access by default, so it has to be disabled explicitly, and the proxy
-// points at a closed port so that no network request can leave the engine.
+// The PDF engine only renders self-contained documents. It may read nothing but
+// the checked images, and the proxy points at a closed port so that no network
+// request can leave the engine.
 const PDF_ENGINE_OPTIONS = [
+  '--quiet',
   '--disable-local-file-access',
   '--disable-javascript',
   '--proxy',
@@ -47,9 +48,11 @@ const PDF_ENGINE_OPTIONS = [
   '25',
 ];
 
-// Pandoc only stops the PDF engine it started when it is interrupted, other
-// signals leave the engine running.
-const PANDOC_LIMITS = { timeout: 30_000, killSignal: 'SIGINT' } as const;
+const PDF_TIMEOUT_MS = 30_000;
+
+// Stands for the uploaded image until the images are checked, so that using the
+// placeholder many times does not copy the image data
+const UPLOADED_IMAGE_URI = 'data:image/upload,';
 
 export interface ConvertOptions {
   markdown: string;
@@ -314,6 +317,44 @@ $body$
 </html>`;
 }
 
+// Check the images pandoc found and save them for the PDF engine. Returns their
+// paths in the same order, with null for images that cannot be embedded.
+async function savePdfImages(
+  workDir: string,
+  uploadedImage: ConvertOptions['image'],
+  deadline: number
+): Promise<(string | null)[]> {
+  const list = await readFile(join(workDir, IMAGE_LIST_FILE), 'utf-8');
+  const uris = list.split('\n').filter(Boolean);
+  const budget = { pixels: MAX_DOCUMENT_PIXELS };
+  const paths: (string | null)[] = [];
+
+  for (const uri of uris) {
+    if (Date.now() >= deadline) throw new Error('PDF export timed out');
+    try {
+      const base64 =
+        uri === UPLOADED_IMAGE_URI
+          ? uploadedImage?.base64
+          : /^data:image\/[^,]*;base64,(.+)$/i.exec(
+              decodeURIComponent(uri)
+            )?.[1];
+      const { data, type } = await loadPdfImage(
+        Buffer.from(base64 ?? '', 'base64'),
+        budget,
+        deadline
+      );
+      const path = `images/${paths.length + 1}.${type}`;
+      await writeFile(join(workDir, path), data);
+      paths.push(path);
+    } catch (error) {
+      if (error instanceof ImageLimitError) throw error;
+      console.error('Could not embed image in PDF:', error);
+      paths.push(null);
+    }
+  }
+  return paths;
+}
+
 export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
 
@@ -321,12 +362,14 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const inputPath = join(workDir, 'input.md');
   const templatePath = join(workDir, 'template.html');
   const filterPath = join(workDir, 'filter.lua');
+  const htmlPath = join(workDir, 'output.html');
+  const imageDir = join(workDir, 'images');
   const outputPath = join(workDir, 'output.pdf');
 
   try {
     const processedMarkdown = processImagePlaceholders(
       markdown,
-      image && `![image](data:${image.mimeType};base64,${image.base64})`
+      image && `![image](${UPLOADED_IMAGE_URI})`
     );
 
     // Fetch Google Font CSS for embedding
@@ -336,20 +379,46 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
     await writeFile(templatePath, generateStyledHtml(fontCSS, styles), 'utf-8');
 
     await writeFile(filterPath, SELF_CONTAINED_FILTER, 'utf-8');
+    await writeFile(join(workDir, IMAGE_LIST_FILE), '');
+    await mkdir(imageDir);
 
-    await execFileAsync(
-      'pandoc',
-      [
-        inputPath,
-        `--template=${templatePath}`,
-        `--lua-filter=${filterPath}`,
-        '--pdf-engine=wkhtmltopdf',
-        ...PDF_ENGINE_OPTIONS.map(option => `--pdf-engine-opt=${option}`),
-        '-o',
-        outputPath,
-      ],
-      { cwd: workDir, ...PANDOC_LIMITS }
+    const deadline = Date.now() + PDF_TIMEOUT_MS;
+    const run = (file: string, args: string[]) =>
+      execFileAsync(file, args, {
+        cwd: workDir,
+        timeout: Math.max(1, deadline - Date.now()),
+        killSignal: 'SIGKILL',
+      });
+
+    await run('pandoc', [
+      inputPath,
+      `--template=${templatePath}`,
+      `--lua-filter=${filterPath}`,
+      '-o',
+      htmlPath,
+    ]);
+
+    const imagePaths = await savePdfImages(workDir, image, deadline);
+    const html = await readFile(htmlPath, 'utf-8');
+    await writeFile(
+      htmlPath,
+      html.replace(
+        /<img\s+src="image-(\d+)"([^>]*)>/g,
+        (_tag, number, attributes) => {
+          const path = imagePaths[number - 1];
+          return path ? `<img src="${path}"${attributes}>` : IMAGE_FAILED_TEXT;
+        }
+      ),
+      'utf-8'
     );
+
+    await run('wkhtmltopdf', [
+      ...PDF_ENGINE_OPTIONS,
+      '--allow',
+      imageDir,
+      htmlPath,
+      outputPath,
+    ]);
 
     return await readFile(outputPath);
   } finally {
@@ -374,10 +443,25 @@ const MAX_IMAGE_HEIGHT = 900;
 // Decoding needs memory for every pixel, however small the file is
 const MAX_INPUT_PIXELS = 25_000_000;
 
+// PDF images above MAX_INPUT_PIXELS are scaled down to SCALED_PIXELS, which is
+// still sharp in print at full page width. sharp needs far less memory for that
+// than the PDF engine for the original. The limit covers 50-megapixel phones.
+const MAX_SCALABLE_PIXELS = 51_000_000;
+const SCALED_PIXELS = 12_000_000;
+
+// sharp cannot be stopped from outside, so the work on one PDF image is limited.
+// Longer sides are slow to scale, and JPEG files cannot have them anyway. The
+// timeout of sharp only starts after all scans of a progressive JPEG are read,
+// which are usually about ten.
+const MAX_IMAGE_SIDE = 65_535;
+const MAX_JPEG_SCANS = 100;
+const MAX_IMAGE_SECONDS = 10;
+
 // Shared by all images in a document. Small images cost time too, so each one
 // counts as at least MIN_IMAGE_COST pixels
 const MAX_DOCUMENT_PIXELS = 100_000_000;
 const MIN_IMAGE_COST = 1_000_000;
+const DOCUMENT_LIMIT_MESSAGE = `Images in one document must not have more than ${MAX_DOCUMENT_PIXELS / 1_000_000} megapixels in total, and each one counts as at least ${MIN_IMAGE_COST / 1_000_000}`;
 
 // Even parsing an SVG can take seconds, so sharp must never see one
 sharp.block({ operation: ['VipsForeignLoadSvg'] });
@@ -402,10 +486,15 @@ const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
   gif: 'gif',
 };
 
-async function loadImage(
+// An image, or all images of a document together, have too many pixels
+export class ImageLimitError extends Error {}
+
+// Check the type and size of an image without decoding it
+async function openImage(
   source: Buffer,
-  budget: { pixels: number }
-): Promise<EmbeddedImage> {
+  budget: { pixels: number },
+  maxPixels: number
+) {
   budget.pixels -= MIN_IMAGE_COST;
 
   const header = source.toString('latin1', 0, 12);
@@ -413,18 +502,87 @@ async function loadImage(
     throw new Error('Not a PNG, JPEG, GIF or WebP image');
   }
 
-  const image = sharp(source, {
-    failOn: 'error',
-    limitInputPixels: MAX_INPUT_PIXELS,
-  });
+  // The limit is checked below, sharp would report it as a generic error
+  const image = sharp(source, { failOn: 'error', limitInputPixels: false });
   const { format, orientation = 1, autoOrient } = await image.metadata();
   const { width, height } = autoOrient;
 
+  if (width * height > maxPixels) {
+    throw new ImageLimitError(
+      `Images must not have more than ${maxPixels / 1_000_000} megapixels`
+    );
+  }
+
   const extraCost = Math.max(0, width * height - MIN_IMAGE_COST);
   if (extraCost > budget.pixels) {
-    throw new Error('Too many image pixels in one document');
+    throw new ImageLimitError(DOCUMENT_LIMIT_MESSAGE);
   }
   budget.pixels -= extraCost;
+
+  return { image, format, orientation, width, height };
+}
+
+function countJpegScans(source: Buffer): number {
+  return source.toString('latin1').split('\xff\xda').length - 1;
+}
+
+// The PDF engine only gets PNG and JPEG files with a known size
+async function loadPdfImage(
+  source: Buffer,
+  budget: { pixels: number },
+  deadline: number
+): Promise<{ data: Buffer; type: 'jpg' | 'png' }> {
+  if (budget.pixels < MIN_IMAGE_COST) {
+    throw new ImageLimitError(DOCUMENT_LIMIT_MESSAGE);
+  }
+
+  const { image, format, width, height } = await openImage(
+    source,
+    budget,
+    MAX_SCALABLE_PIXELS
+  );
+  if (Math.max(width, height) > MAX_IMAGE_SIDE) {
+    throw new ImageLimitError(
+      `Images must not be wider or higher than ${MAX_IMAGE_SIDE} pixels`
+    );
+  }
+
+  const secondsLeft = Math.ceil((deadline - Date.now()) / 1000);
+  image.timeout({
+    seconds: Math.min(MAX_IMAGE_SECONDS, Math.max(1, secondsLeft)),
+  });
+  const type = format === 'jpeg' ? 'jpg' : 'png';
+
+  if (width * height <= MAX_INPUT_PIXELS) {
+    const isSupported = format === 'jpeg' || format === 'png';
+    return { data: isSupported ? source : await image.png().toBuffer(), type };
+  }
+
+  if (type === 'jpg' && countJpegScans(source) > MAX_JPEG_SCANS) {
+    throw new Error('JPEG has too many scans');
+  }
+
+  const scale = Math.sqrt(SCALED_PIXELS / (width * height));
+  const scaled = image
+    .autoOrient()
+    .resize({ width: Math.max(1, Math.round(width * scale)) });
+  return {
+    data: await (
+      type === 'jpg' ? scaled.jpeg({ quality: 90 }) : scaled.png()
+    ).toBuffer(),
+    type,
+  };
+}
+
+async function loadImage(
+  source: Buffer,
+  budget: { pixels: number }
+): Promise<EmbeddedImage> {
+  const { image, format, orientation, width, height } = await openImage(
+    source,
+    budget,
+    MAX_INPUT_PIXELS
+  );
 
   const scale = Math.min(1, MAX_IMAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height);
   const size = {

@@ -1,5 +1,10 @@
 import { FONTS, HEX_COLOR } from '@/lib/constants';
-import { ConvertOptions, convertToDocx, convertToPdf } from '@/lib/converter';
+import {
+  ConvertOptions,
+  convertToDocx,
+  convertToPdf,
+  ImageLimitError,
+} from '@/lib/converter';
 import { isSupportedImage } from '@/lib/image';
 import { getClientAddress, RateLimiter } from '@/lib/rate-limit';
 import { BodyTooLargeError, readJsonBody } from '@/lib/request-body';
@@ -113,6 +118,10 @@ export async function POST(request: NextRequest) {
         { error: 'Request must not be larger than 5 MB' },
         { status: 413 }
       );
+    }
+
+    if (error instanceof ImageLimitError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
     console.error('Conversion error:', error);
