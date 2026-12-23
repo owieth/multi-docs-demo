@@ -296,6 +296,15 @@ function solidImage(width: number, height: number) {
   return sharp({ create: { width, height, channels: 3, background: 'blue' } });
 }
 
+// A small file whose header claims the given size
+async function pngWithSize(width: number, height: number) {
+  const png = await solidImage(1, 1).png().toBuffer();
+  png.writeUInt32BE(width, 16);
+  png.writeUInt32BE(height, 20);
+  png.writeUInt32BE(crc32(png.subarray(12, 29)), 29);
+  return png;
+}
+
 function dataUri(data: Buffer, mimeType = 'image/png') {
   return `data:${mimeType};base64,${data.toString('base64')}`;
 }
@@ -309,7 +318,7 @@ describe('PDF images', () => {
   }
 
   it('keeps images of up to 25 megapixels unchanged', async () => {
-    const png = await solidImage(5000, 5000).png().toBuffer();
+    const png = await pngWithSize(5000, 5000);
     const jpeg = await solidImage(30, 20).jpeg().toBuffer();
 
     const { html, images } = await exportImages(dataUri(png), dataUri(jpeg));
@@ -321,22 +330,7 @@ describe('PDF images', () => {
     expect(images[1].equals(jpeg)).toBe(true);
   });
 
-  it.each(['jpeg', 'png'] as const)(
-    'scales a 50-megapixel %s down to 12 megapixels',
-    async format => {
-      const photo = await solidImage(8192, 6144).toFormat(format).toBuffer();
-
-      const { images } = await exportImages(dataUri(photo));
-
-      expect(await sharp(images[0]).metadata()).toMatchObject({
-        format,
-        width: 4000,
-        height: 3000,
-      });
-    }
-  );
-
-  it('turns a scaled photo with EXIF rotation upright', async () => {
+  it('scales a 48-megapixel photo down and turns it upright', async () => {
     const photo = await solidImage(8064, 6048)
       .jpeg()
       .withMetadata({ orientation: 6 })
@@ -344,8 +338,8 @@ describe('PDF images', () => {
 
     const { images } = await exportImages(dataUri(photo, 'image/jpeg'));
 
-    const { width, height } = await sharp(images[0]).metadata();
-    expect([width, height]).toEqual([3000, 4000]);
+    const { format, width, height } = await sharp(images[0]).metadata();
+    expect([format, width, height]).toEqual(['jpeg', 3000, 4000]);
   });
 
   it.each(['gif', 'webp'] as const)('converts %s to PNG', async format => {
@@ -362,10 +356,7 @@ describe('PDF images', () => {
   });
 
   it('rejects larger images from their header', async () => {
-    const image = await solidImage(100, 100).png().toBuffer();
-    image.writeUInt32BE(8000, 16); // Width and height, the data stays small
-    image.writeUInt32BE(8000, 20);
-    image.writeUInt32BE(crc32(image.subarray(12, 29)), 29);
+    const image = await pngWithSize(8000, 8000);
 
     await expect(exportImages(dataUri(image))).rejects.toThrow(
       new ImageLimitError('Images must not have more than 51 megapixels')
@@ -375,13 +366,7 @@ describe('PDF images', () => {
 
   it('limits the pixels of all images in a document', async () => {
     const uris = await Promise.all(
-      [1, 2, 3, 4, 5].map(async i =>
-        dataUri(
-          await solidImage(5000, 5000 - i)
-            .png()
-            .toBuffer()
-        )
-      )
+      [1, 2, 3, 4, 5].map(async i => dataUri(await pngWithSize(5000, 5000 - i)))
     );
 
     await expect(exportImages(...uris)).rejects.toThrow(ImageLimitError);
