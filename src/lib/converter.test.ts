@@ -1,5 +1,5 @@
 import type { StyleConfig } from '@/types';
-import { Document, Packer, Paragraph } from 'docx';
+import { Document, ImageRun, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp from 'sharp';
@@ -225,6 +225,41 @@ describe('DOCX images', () => {
       ).toMatchObject([{ text: 'Before  after', hasImage: true }]);
     }
   );
+
+  it('shares one run between all uses of an image', () => {
+    const run = new ImageRun({
+      type: 'png',
+      data: Buffer.from(PNG_BASE64, 'base64'),
+      transformation: { width: 1, height: 1 },
+    });
+    const text = '[IMAGE_PLACEHOLDER]';
+    const [paragraph] = marked.lexer(text + text) as Tokens.Paragraph[];
+
+    const runs = parseInlineTokens(
+      paragraph.tokens,
+      styles,
+      new Map([[text, run]])
+    );
+
+    expect(runs).toHaveLength(2);
+    expect(runs.every(use => use === run)).toBe(true);
+  });
+
+  it('stores an image once and gives each use its own id', async () => {
+    const docx = await convertToDocx({
+      markdown:
+        '[IMAGE_PLACEHOLDER] [IMAGE_PLACEHOLDER]\n\n- [IMAGE_PLACEHOLDER]',
+      styles,
+      image,
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    const ids = [...xml.matchAll(/<wp:docPr id="(\d+)"/g)].map(([, id]) => id);
+    expect(new Set(ids).size).toBe(3);
+    expect(new Set(xml.match(/r:embed="[^"]+"/g)).size).toBe(1);
+    expect(zip.file(/^word\/media\//)).toHaveLength(1);
+  });
 
   it('embeds data URI images', async () => {
     expect(

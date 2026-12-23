@@ -458,7 +458,7 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
-type ImageMap = Map<string, EmbeddedImage | null>;
+type ImageMap = Map<string, ImageRun | null>;
 
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
@@ -682,10 +682,12 @@ async function loadImages(
   for (const [key, base64] of sources) {
     checkDocxDeadline(deadline);
     try {
-      images.set(
-        key,
-        await loadImage(Buffer.from(base64, 'base64'), budget, deadline)
+      const image = await loadImage(
+        Buffer.from(base64, 'base64'),
+        budget,
+        deadline
       );
+      images.set(key, createImageRun(image));
     } catch (error) {
       if (error instanceof ImageLimitError) throw error;
       console.error('Could not embed image in DOCX:', error);
@@ -694,6 +696,8 @@ async function loadImages(
   return images;
 }
 
+// The docx library hashes the whole image here, so every use of an image shares
+// one run. The library still gives each use its own id.
 function createImageRun({
   data,
   type,
@@ -732,9 +736,9 @@ export function parseInlineTokens(
     );
   };
 
-  const pushImage = (image: EmbeddedImage | null) => {
+  const pushImage = (image: ImageRun | null) => {
     if (image) {
-      runs.push(createImageRun(image));
+      runs.push(image);
     } else {
       pushText(IMAGE_FAILED_TEXT);
     }
