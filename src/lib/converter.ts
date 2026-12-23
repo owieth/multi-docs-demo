@@ -334,7 +334,7 @@ async function savePdfImages(
 
   for (const uri of uris) {
     signal?.throwIfAborted();
-    if (Date.now() >= deadline) throw new Error('PDF export timed out');
+    if (Date.now() >= deadline) throw new ExportTimeoutError();
     try {
       const base64 =
         uri === UPLOADED_IMAGE_URI
@@ -376,6 +376,10 @@ async function runProcess(
   signal?.addEventListener('abort', kill);
   try {
     await running;
+  } catch (error) {
+    signal?.throwIfAborted();
+    const { killed, code } = Object(error); // There is a code when output was too long
+    throw killed && !code ? new ExportTimeoutError() : error;
   } finally {
     signal?.removeEventListener('abort', kill);
   }

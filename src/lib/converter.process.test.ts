@@ -9,7 +9,7 @@ import {
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { convertToPdf } from './converter';
+import { convertToPdf, ExportTimeoutError } from './converter';
 
 const styles = {
   fontFamily: 'Lato',
@@ -102,7 +102,7 @@ it(
     pdf.catch(() => {});
     const { pid } = await waitForStart();
 
-    await expect(pdf).rejects.toThrow();
+    await expect(pdf).rejects.toThrow(ExportTimeoutError);
     expect(isRunning(pid)).toBe(false);
     now.mockRestore();
   }
