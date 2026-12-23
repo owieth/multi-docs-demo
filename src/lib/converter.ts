@@ -458,7 +458,7 @@ type InlineOptions = Pick<
   'bold' | 'italics' | 'strike' | 'color' | 'size'
 >;
 
-type ImageMap = Map<string, EmbeddedImage | null>;
+type ImageMap = Map<string, ImageRun | null>;
 
 const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
@@ -684,10 +684,12 @@ async function loadImages(
   for (const [key, base64] of sources) {
     checkDocxProgress(deadline, signal);
     try {
-      images.set(
-        key,
-        await loadImage(Buffer.from(base64, 'base64'), budget, deadline)
+      const image = await loadImage(
+        Buffer.from(base64, 'base64'),
+        budget,
+        deadline
       );
+      images.set(key, createImageRun(image));
     } catch (error) {
       if (error instanceof ImageLimitError) throw error;
       console.error('Could not embed image in DOCX:', error);
@@ -696,6 +698,8 @@ async function loadImages(
   return images;
 }
 
+// The docx library hashes the whole image here, so every use of an image shares
+// one run. The library still gives each use its own id.
 function createImageRun({
   data,
   type,
@@ -734,9 +738,9 @@ export function parseInlineTokens(
     );
   };
 
-  const pushImage = (image: EmbeddedImage | null) => {
+  const pushImage = (image: ImageRun | null) => {
     if (image) {
-      runs.push(createImageRun(image));
+      runs.push(image);
     } else {
       pushText(IMAGE_FAILED_TEXT);
     }
@@ -818,6 +822,7 @@ interface BlockContext {
   indent: number; // twips
   listLevel: number;
   textOptions: InlineOptions;
+  checkTime: () => void; // Throws when the export takes too long or was stopped
   paragraphSpacing: ISpacingProperties;
 }
 
@@ -834,7 +839,8 @@ function renderList(
   list: Tokens.List,
   context: BlockContext
 ): (Paragraph | Table)[] {
-  const { styles, images, numbering, listLevel, textOptions } = context;
+  const { styles, images, numbering, listLevel, textOptions, checkTime } =
+    context;
   const level = Math.min(listLevel, MAX_LIST_LEVEL);
   const indent =
     context.indent + (listLevel <= MAX_LIST_LEVEL ? LIST_INDENT : 0);
@@ -857,6 +863,7 @@ function renderList(
   }
 
   return list.items.flatMap(item => {
+    checkTime();
     const checkbox = item.tokens.filter(token => token.type === 'checkbox');
     const blocks = item.tokens.filter(token => token.type !== 'checkbox');
     const [first, ...rest] = blocks;
@@ -884,12 +891,13 @@ function renderList(
 }
 
 function renderTable(table: Tokens.Table, context: BlockContext): Table {
-  const { styles, images, textOptions } = context;
+  const { styles, images, textOptions, checkTime } = context;
   const width = Math.max(CONTENT_WIDTH - context.indent, MIN_TABLE_WIDTH);
   const columnWidth = Math.floor(width / table.header.length);
 
-  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) =>
-    new TableRow({
+  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) => {
+    checkTime();
+    return new TableRow({
       tableHeader: isHeader,
       cantSplit: true,
       children: cells.map(
@@ -914,6 +922,7 @@ function renderTable(table: Tokens.Table, context: BlockContext): Table {
           })
       ),
     });
+  };
 
   return new Table({
     width: { size: columnWidth * table.header.length, type: WidthType.DXA },
@@ -939,7 +948,7 @@ function renderBlocks(
   tokens: Token[],
   context: BlockContext
 ): (Paragraph | Table)[] {
-  const { styles, images, textOptions, paragraphSpacing } = context;
+  const { styles, images, textOptions, checkTime, paragraphSpacing } = context;
   const indent = context.indent ? { left: context.indent } : undefined;
   const children: (Paragraph | Table)[] = [];
 
@@ -947,6 +956,7 @@ function renderBlocks(
   const secondaryColor = hexToDocxColor(styles.secondaryColor);
 
   for (const token of tokens) {
+    checkTime();
     if (token.type === 'heading') {
       const heading = token as Tokens.Heading;
       const isH1 = heading.depth === 1;
@@ -1042,6 +1052,7 @@ function renderBlocks(
 export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image, signal } = options;
   const deadline = Date.now() + EXPORT_TIMEOUT_MS;
+  const checkTime = () => checkDocxProgress(deadline, signal);
 
   const processedMarkdown = processImagePlaceholders(
     markdown,
@@ -1051,7 +1062,6 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
   const images = await loadImages(tokens, image, deadline, signal);
-  checkDocxProgress(deadline, signal);
 
   const numbering: BlockContext['numbering'] = [];
   const children = renderBlocks(tokens, {
@@ -1061,10 +1071,11 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
     indent: 0,
     listLevel: 0,
     textOptions: {},
+    checkTime,
     paragraphSpacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
   });
 
-  checkDocxProgress(deadline, signal);
+  checkTime();
   const doc = new Document({
     numbering: { config: numbering },
     sections: [

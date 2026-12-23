@@ -1,5 +1,5 @@
 import type { StyleConfig } from '@/types';
-import { Document, Packer, Paragraph } from 'docx';
+import { Document, ImageRun, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp, { type Stats } from 'sharp';
@@ -226,6 +226,41 @@ describe('DOCX images', () => {
     }
   );
 
+  it('shares one run between all uses of an image', () => {
+    const run = new ImageRun({
+      type: 'png',
+      data: Buffer.from(PNG_BASE64, 'base64'),
+      transformation: { width: 1, height: 1 },
+    });
+    const text = '[IMAGE_PLACEHOLDER]';
+    const [paragraph] = marked.lexer(text + text) as Tokens.Paragraph[];
+
+    const runs = parseInlineTokens(
+      paragraph.tokens,
+      styles,
+      new Map([[text, run]])
+    );
+
+    expect(runs).toHaveLength(2);
+    expect(runs.every(use => use === run)).toBe(true);
+  });
+
+  it('stores an image once and gives each use its own id', async () => {
+    const docx = await convertToDocx({
+      markdown:
+        '[IMAGE_PLACEHOLDER] [IMAGE_PLACEHOLDER]\n\n- [IMAGE_PLACEHOLDER]',
+      styles,
+      image,
+    });
+    const zip = await JSZip.loadAsync(docx);
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    const ids = [...xml.matchAll(/<wp:docPr id="(\d+)"/g)].map(([, id]) => id);
+    expect(new Set(ids).size).toBe(3);
+    expect(new Set(xml.match(/r:embed="[^"]+"/g)).size).toBe(1);
+    expect(zip.file(/^word\/media\//)).toHaveLength(1);
+  });
+
   it('embeds data URI images', async () => {
     expect(
       await renderDocx(`a ![dot](data:image/png;base64,${PNG_BASE64})`)
@@ -451,6 +486,21 @@ describe('DOCX time limit', () => {
       expect(metadata).not.toHaveBeenCalled();
     }
   );
+
+  // The time is read once at the start, then by one check after another
+  it.each([
+    { name: 'before the second block', markdown: '# a\n# b', checks: 1 },
+    { name: 'before the second list item', markdown: '- a\n- b', checks: 2 },
+    { name: 'before a table row', markdown: '|a|\n|-|\n|b|', checks: 2 },
+    { name: 'before the file is written', markdown: '# a\n# b', checks: 2 },
+  ])('stops when the time is up $name', async ({ markdown, checks }) => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    for (let i = 0; i <= checks; i++) now.mockReturnValueOnce(start);
+    now.mockReturnValueOnce(start + 30_000);
+
+    await expect(renderDocx(markdown)).rejects.toThrow(ExportTimeoutError);
+  });
 
   it('stops when the last image used up the time', async () => {
     let now = 0;
