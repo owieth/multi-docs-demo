@@ -61,7 +61,7 @@ export interface ConvertOptions {
     base64: string;
     mimeType: string;
   };
-  signal?: AbortSignal; // Stops a PDF export, DOCX exports ignore it
+  signal?: AbortSignal; // Stops the export
 }
 
 // Convert hex color to docx format (without #)
@@ -651,7 +651,8 @@ async function loadImage(
     : { data: await upright.png().toBuffer(), type: 'png', ...size };
 }
 
-function checkDocxDeadline(deadline: number) {
+function checkDocxProgress(deadline: number, signal: AbortSignal | undefined) {
+  signal?.throwIfAborted();
   if (Date.now() >= deadline) throw new ExportTimeoutError();
 }
 
@@ -659,7 +660,8 @@ function checkDocxDeadline(deadline: number) {
 async function loadImages(
   tokens: TokensList,
   uploadedImage: ConvertOptions['image'],
-  deadline: number
+  deadline: number,
+  signal: AbortSignal | undefined
 ): Promise<ImageMap> {
   const sources = new Map<string, string>();
 
@@ -680,7 +682,7 @@ async function loadImages(
   const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
   for (const [key, base64] of sources) {
-    checkDocxDeadline(deadline);
+    checkDocxProgress(deadline, signal);
     try {
       images.set(
         key,
@@ -1036,8 +1038,9 @@ function renderBlocks(
   return children;
 }
 
+// Does not settle while sharp still works on an image
 export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
-  const { markdown, styles, image } = options;
+  const { markdown, styles, image, signal } = options;
   const deadline = Date.now() + EXPORT_TIMEOUT_MS;
 
   const processedMarkdown = processImagePlaceholders(
@@ -1047,8 +1050,8 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
-  const images = await loadImages(tokens, image, deadline);
-  checkDocxDeadline(deadline);
+  const images = await loadImages(tokens, image, deadline, signal);
+  checkDocxProgress(deadline, signal);
 
   const numbering: BlockContext['numbering'] = [];
   const children = renderBlocks(tokens, {
@@ -1061,7 +1064,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
     paragraphSpacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
   });
 
-  checkDocxDeadline(deadline);
+  checkDocxProgress(deadline, signal);
   const doc = new Document({
     numbering: { config: numbering },
     sections: [

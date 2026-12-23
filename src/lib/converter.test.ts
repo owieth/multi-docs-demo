@@ -2,7 +2,7 @@ import type { StyleConfig } from '@/types';
 import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
-import sharp from 'sharp';
+import sharp, { type Stats } from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   convertToDocx,
@@ -464,6 +464,49 @@ describe('DOCX time limit', () => {
     await expect(
       renderDocx(`![x](data:image/png;base64,${PNG_BASE64})`)
     ).rejects.toThrow('took longer than 30 seconds');
+  });
+});
+
+describe('DOCX abort signal', () => {
+  it('waits for the current image and starts no other', async () => {
+    const client = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const image = Promise.withResolvers<Stats>();
+    const stats = vi
+      .spyOn(sharp.prototype, 'stats')
+      .mockImplementation(async () => {
+        started.resolve();
+        return image.promise;
+      });
+    const settled = vi.fn();
+
+    const docx = renderDocx(
+      `![a](data:image/png;base64,${PNG_BASE64}) ![b](data:image/x;base64,${PNG_BASE64})`,
+      { signal: client.signal }
+    );
+    docx.catch(settled);
+    await started.promise;
+    client.abort();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(settled).not.toHaveBeenCalled();
+
+    image.resolve({} as Stats);
+    await expect(docx).rejects.toThrow('aborted');
+    expect(stats).toHaveBeenCalledOnce();
+    stats.mockRestore();
+  });
+
+  it('starts no work when the client is already gone', async () => {
+    const metadata = vi.spyOn(sharp.prototype, 'metadata');
+
+    await expect(
+      renderDocx(`![x](data:image/png;base64,${PNG_BASE64})`, {
+        signal: AbortSignal.abort(),
+      })
+    ).rejects.toThrow('aborted');
+
+    expect(metadata).not.toHaveBeenCalled();
+    metadata.mockRestore();
   });
 });
 
