@@ -86,6 +86,46 @@ describe('parseDocument', () => {
     });
   });
 
+  it.each([
+    {
+      name: 'headings with a table',
+      section: `### name\n|a|b|c|d|e|\n|-|-|-|-|-|\n${'|a|b|c|d|e|\n'.repeat(6)}`,
+      parts: 145,
+    },
+    {
+      name: 'underlined titles with code',
+      section: 'Title\n---\n```\na\nb\nc\n```\n',
+      parts: 9,
+    },
+    { name: 'underlined titles', section: 'Quote number 1\n---\n', parts: 3 },
+    {
+      name: 'underlined titles with a pipe',
+      section: 'a | b\n---\n',
+      parts: 3,
+    },
+    {
+      name: 'quotes with a table',
+      section: '> |a|b|\n> |-|-|\n> |a|b|\n\n',
+      parts: 45,
+    },
+  ])('counts each line of $name once', ({ section, parts }) => {
+    const sections = Math.floor(100_000 / parts);
+
+    expect(() => parseDocument(section.repeat(sections))).not.toThrow();
+    expect(() => parseDocument(section.repeat(sections + 1))).toThrow(TOO_LONG);
+  });
+
+  it.each([
+    { name: 'empty cells', row: '|\n' },
+    { name: 'only a tab', row: '\t\n' },
+  ])('rejects wide tables with rows of $name', ({ row }) => {
+    const table = `|${'a|'.repeat(1000)}\n|${'-|'.repeat(1000)}\n${row.repeat(500_000)}a\n`;
+    vi.mocked(runInNewContext).mockClear();
+
+    expect(() => parseDocument(table)).toThrow(TOO_LONG);
+    expect(vi.mocked(runInNewContext).mock.results[0].type).toBe('throw');
+  });
+
   it('counts the cells of each document anew', () => {
     const table = `|a|b|\n|-|-|\n${'|a|b|\n'.repeat(10_000)}`;
 

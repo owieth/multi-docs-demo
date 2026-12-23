@@ -39,20 +39,37 @@ const TOO_COMPLEX_MESSAGE =
   'The document is too complex to export. Please simplify its formatting or split it into several documents.';
 
 // Short table rows are filled up to the width of the header, so a small text can
-// turn into millions of cells while it is parsed
+// turn into millions of cells while it is parsed. This limit only protects the
+// memory. It is higher than MAX_PARTS allows, because the parser reads some
+// tables inside quotes more than once.
+const MAX_PARSED_CELLS = 250_000;
 let parsedCells = 0;
+
+function countColumns(row: string): number {
+  const cells = row.replace(/\\[\\|]/g, 'x').split('|');
+  const outerCells = [cells.shift(), cells.pop()];
+  const isUsed = (cell?: string) => cell && /[^ \t\r]/.test(cell);
+  return cells.length + outerCells.filter(isUsed).length;
+}
 
 const parser = new Marked({
   tokenizer: {
+    // Finds the same tables as the default tokenizer, without creating cells
     table(src) {
-      const [, delimiterRow = ''] = src.split('\n', 2);
-      if (/^[ \t|:-]*-[ \t|:-]*$/.test(delimiterRow)) {
-        const end = src.search(/\n[ \t]*\n/);
-        const rows = (end < 0 ? src : src.slice(0, end)).split('\n').length;
-        parsedCells += rows * delimiterRow.split('|').length;
-        if (parsedCells > MAX_PARTS) {
-          throw new DocumentLimitError(TOO_LONG_MESSAGE);
-        }
+      const { block, other } = this.rules;
+      const [, header, delimiters] = other.tableHeader.exec(src) ?? [];
+      if (!header || !other.tableDelimiter.test(delimiters)) return false;
+
+      const columns = countColumns(delimiters);
+      if (columns !== countColumns(header)) return false;
+
+      const body = block.table.exec(src)?.[3] ?? '';
+      const rows = other.tableContent.test(body)
+        ? body.replace(other.tableRowBlankLine, '').split('\n').length
+        : 0;
+      parsedCells += columns * (rows + 1);
+      if (parsedCells > MAX_PARSED_CELLS) {
+        throw new DocumentLimitError(TOO_LONG_MESSAGE);
       }
       return false; // Continue with the default tokenizer
     },
