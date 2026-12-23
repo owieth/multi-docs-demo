@@ -61,6 +61,7 @@ export interface ConvertOptions {
     base64: string;
     mimeType: string;
   };
+  signal?: AbortSignal; // Stops a PDF export, DOCX exports ignore it
 }
 
 // Convert hex color to docx format (without #)
@@ -321,7 +322,8 @@ $body$
 // paths in the same order, with null for images that cannot be embedded.
 async function savePdfImages(
   workDir: string,
-  uploadedImage: ConvertOptions['image']
+  uploadedImage: ConvertOptions['image'],
+  signal: AbortSignal | undefined
 ): Promise<(string | null)[]> {
   const list = await readFile(join(workDir, IMAGE_LIST_FILE), 'utf-8');
   const uris = list.split('\n').filter(Boolean);
@@ -329,6 +331,7 @@ async function savePdfImages(
   const paths: (string | null)[] = [];
 
   for (const uri of uris) {
+    signal?.throwIfAborted();
     try {
       const base64 =
         uri === UPLOADED_IMAGE_URI
@@ -352,8 +355,31 @@ async function savePdfImages(
   return paths;
 }
 
+// Settles only when the process is gone. The signal option of execFile would
+// reject earlier, while the process may still hold its memory.
+async function runProcess(
+  file: string,
+  args: string[],
+  options: { cwd: string; timeout: number },
+  signal: AbortSignal | undefined
+): Promise<void> {
+  signal?.throwIfAborted();
+  const running = execFileAsync(file, args, {
+    ...options,
+    killSignal: 'SIGKILL',
+  });
+  const kill = () => running.child.kill('SIGKILL');
+  signal?.addEventListener('abort', kill);
+  try {
+    await running;
+  } finally {
+    signal?.removeEventListener('abort', kill);
+  }
+}
+
+// Does not settle before its processes have ended and its files are removed
 export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
-  const { markdown, styles, image } = options;
+  const { markdown, styles, image, signal } = options;
 
   const workDir = await mkdtemp(join(tmpdir(), 'convert-'));
   const inputPath = join(workDir, 'input.md');
@@ -381,11 +407,12 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
 
     const deadline = Date.now() + PDF_TIMEOUT_MS;
     const run = (file: string, args: string[]) =>
-      execFileAsync(file, args, {
-        cwd: workDir,
-        timeout: Math.max(1, deadline - Date.now()),
-        killSignal: 'SIGKILL',
-      });
+      runProcess(
+        file,
+        args,
+        { cwd: workDir, timeout: Math.max(1, deadline - Date.now()) },
+        signal
+      );
 
     await run('pandoc', [
       inputPath,
@@ -395,7 +422,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
       htmlPath,
     ]);
 
-    const imagePaths = await savePdfImages(workDir, image);
+    const imagePaths = await savePdfImages(workDir, image, signal);
     const html = await readFile(htmlPath, 'utf-8');
     await writeFile(
       htmlPath,
