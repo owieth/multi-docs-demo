@@ -190,11 +190,12 @@ Open [http://localhost:3000](http://localhost:3000)
 
 ## Configuration
 
-| Environment variable         | Default | Description                                                                      |
-| ---------------------------- | ------- | -------------------------------------------------------------------------------- |
-| `MAX_CONCURRENT_PDF_EXPORTS` | `2`     | PDF exports that may run at once per server instance; any others get a 503 error |
+| Environment variable          | Default | Description                                                                      |
+| ----------------------------- | ------- | -------------------------------------------------------------------------------- |
+| `MAX_CONCURRENT_PDF_EXPORTS`  | `2`     | PDF exports that may run at once per server instance; any others get a 503 error |
+| `MAX_CONCURRENT_DOCX_EXPORTS` | `2`     | The same for DOCX exports, which are counted separately                          |
 
-One PDF export with a photo takes about 300 MB of memory, and the largest documents take about 1.1 GB. Raise the limit only if the server has enough memory for that many exports. The variable is read when the server starts. It accepts whole numbers from 1 to 100; for anything else the server logs a warning and uses the default.
+One PDF export with a photo takes about 300 MB of memory, and the largest documents take about 1.1 GB. A DOCX export with a photo takes about 100 MB, and the largest images take about 1 GB. Raise a limit only if the server has enough memory for that many exports. The variables are read when the server starts. Each accepts whole numbers from 1 to 100; for anything else the server logs a warning and uses the default.
 
 ## Project Structure
 
@@ -264,7 +265,7 @@ Converts markdown to PDF or DOCX format.
 - `413 Payload Too Large` - Request body over 5 MB (an image of about 3.7 MB)
 - `429 Too Many Requests` - More than 30 requests per minute from one address (see `Retry-After`)
 - `500 Internal Server Error` - Conversion failed or took longer than 30 seconds
-- `503 Service Unavailable` - Too many PDF exports are running (see `Retry-After` and [Configuration](#configuration))
+- `503 Service Unavailable` - Too many exports of this format are running (see `Retry-After` and [Configuration](#configuration))
 
 The rate limit is kept in memory, so each server instance counts on its own and a restart resets it. It uses the last address in `X-Forwarded-For`, so run the app behind a proxy that sets or appends this header.
 
