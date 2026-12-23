@@ -8,14 +8,17 @@ import {
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { join } from 'path';
+import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SELF_CONTAINED_FILTER } from './pandoc-filter';
+import { crc32 } from 'zlib';
+import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 vi.mock('child_process', async importOriginal => ({
   ...(await importOriginal<typeof import('child_process')>()),
@@ -31,17 +34,28 @@ const styles: StyleConfig = {
 const FONT_URL = 'https://fonts.gstatic.com/s/lato/regular.ttf';
 const FONT_CSS = `@font-face { font-family: 'Lato'; src: url(${FONT_URL}) format('truetype'); }`;
 
-interface PandocRun {
+interface Run {
   file: string;
   args: string[];
   options: ExecFileOptions;
+}
+
+interface PandocRun extends Run {
   template: string;
-  outputPath: string;
+  markdown: string;
+}
+
+interface EngineRun extends Run {
+  html: string;
+  images: Record<string, Buffer>;
 }
 
 let convertToPdf: typeof import('./converter').convertToPdf;
+let ImageLimitError: typeof import('./converter').ImageLimitError;
 let runs: PandocRun[];
+let engineRuns: EngineRun[];
 let failure: Error | null;
+let documentImages: string[]; // Data URIs that pandoc finds in the document
 
 function readOption(args: string[], name: string) {
   return args.find(arg => arg.startsWith(`${name}=`))!.slice(name.length + 1);
@@ -49,24 +63,49 @@ function readOption(args: string[], name: string) {
 
 beforeEach(async () => {
   vi.resetModules(); // Start with an empty font cache
-  ({ convertToPdf } = await import('./converter'));
+  ({ convertToPdf, ImageLimitError } = await import('./converter'));
   runs = [];
+  engineRuns = [];
   failure = null;
+  documentImages = [];
   vi.mocked(execFile).mockImplementation(((
     file: string,
     args: string[],
     options: ExecFileOptions,
     callback: (error: Error | null, output: object) => void
   ) => {
-    const outputPath = args[args.indexOf('-o') + 1];
-    runs.push({
-      outputPath,
-      file,
-      args,
-      options,
-      template: readFileSync(readOption(args, '--template'), 'utf-8'),
-    });
-    writeFileSync(outputPath, 'pdf');
+    const cwd = String(options.cwd);
+    if (file === 'pandoc') {
+      runs.push({
+        file,
+        args,
+        options,
+        template: readFileSync(readOption(args, '--template'), 'utf-8'),
+        markdown: readFileSync(args[0], 'utf-8'),
+      });
+      writeFileSync(join(cwd, IMAGE_LIST_FILE), documentImages.join('\n'));
+      writeFileSync(
+        args[args.indexOf('-o') + 1],
+        documentImages
+          .map((_, i) => `<img\nsrc="image-${i + 1}" alt="x" />`)
+          .join('')
+      );
+    } else {
+      const imageDir = args[args.indexOf('--allow') + 1];
+      engineRuns.push({
+        file,
+        args,
+        options,
+        html: readFileSync(args.at(-2)!, 'utf-8'),
+        images: Object.fromEntries(
+          readdirSync(imageDir).map(name => [
+            `images/${name}`,
+            readFileSync(join(imageDir, name)),
+          ])
+        ),
+      });
+      writeFileSync(args.at(-1)!, 'pdf');
+    }
     callback(failure, { stdout: '', stderr: '' });
   }) as unknown as typeof execFile);
 
@@ -87,26 +126,39 @@ describe('convertToPdf', () => {
   it('runs the PDF engine without file, network or script access', async () => {
     await convertToPdf({ markdown: 'text', styles });
 
-    const { file, args } = runs[0];
-    expect(file).toBe('pandoc');
+    expect(runs[0].file).toBe('pandoc');
+    expect(runs[0].args).toContainEqual(
+      expect.stringMatching(/^--lua-filter=/)
+    );
+    const { file, args, options } = engineRuns[0];
+    expect(file).toBe('wkhtmltopdf');
     expect(args).toEqual(
       expect.arrayContaining([
-        '--pdf-engine-opt=--disable-local-file-access',
-        '--pdf-engine-opt=--disable-javascript',
-        '--pdf-engine-opt=--proxy',
-        expect.stringMatching(/^--lua-filter=/),
+        '--disable-local-file-access',
+        '--disable-javascript',
+        '--proxy',
       ])
     );
-    expect(args).not.toContain('--pdf-engine-opt=--enable-local-file-access');
+    expect(args.filter(arg => arg === '--allow')).toHaveLength(1);
+    expect(args[args.indexOf('--allow') + 1]).toBe(
+      join(String(options.cwd), 'images')
+    );
+    expect(args).not.toContain('--enable-local-file-access');
   });
 
-  it('interrupts pandoc when it takes too long', async () => {
+  it('stops pandoc and the PDF engine after 30 seconds in total', async () => {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValueOnce(10_000);
+    vi.mocked(Date.now).mockReturnValueOnce(25_000);
+
     await convertToPdf({ markdown: 'text', styles });
 
-    expect(runs[0].options).toEqual({
-      cwd: dirname(runs[0].outputPath),
-      timeout: 30_000,
-      killSignal: 'SIGINT',
+    expect(runs[0].options).toMatchObject({
+      timeout: 20_000,
+      killSignal: 'SIGKILL',
+    });
+    expect(engineRuns[0].options).toMatchObject({
+      timeout: 5_000,
+      killSignal: 'SIGKILL',
     });
   });
 
@@ -213,7 +265,7 @@ describe('convertToPdf', () => {
       )
     );
 
-    expect(new Set(runs.map(run => dirname(run.outputPath))).size).toBe(6);
+    expect(new Set(runs.map(run => run.options.cwd)).size).toBe(6);
   });
 
   it('removes its files after success and failure', async () => {
@@ -224,8 +276,8 @@ describe('convertToPdf', () => {
     );
 
     expect(runs).toHaveLength(2);
-    for (const { outputPath } of runs) {
-      expect(existsSync(dirname(outputPath))).toBe(false);
+    for (const { options } of runs) {
+      expect(existsSync(String(options.cwd))).toBe(false);
     }
   });
 
@@ -237,6 +289,142 @@ describe('convertToPdf', () => {
 
     expect(runs[0].template).toContain('$$name$$');
     expect(runs[0].template.match(/\$body\$/g)).toHaveLength(1);
+  });
+});
+
+function solidImage(width: number, height: number) {
+  return sharp({ create: { width, height, channels: 3, background: 'blue' } });
+}
+
+function dataUri(data: Buffer, mimeType = 'image/png') {
+  return `data:${mimeType};base64,${data.toString('base64')}`;
+}
+
+describe('PDF images', () => {
+  async function exportImages(...uris: string[]) {
+    documentImages = uris;
+    await convertToPdf({ markdown: 'text', styles });
+    const [{ html, images }] = engineRuns;
+    return { html, images: Object.values(images), names: Object.keys(images) };
+  }
+
+  it('keeps images of up to 25 megapixels unchanged', async () => {
+    const png = await solidImage(5000, 5000).png().toBuffer();
+    const jpeg = await solidImage(30, 20).jpeg().toBuffer();
+
+    const { html, images } = await exportImages(dataUri(png), dataUri(jpeg));
+
+    expect(html).toBe(
+      '<img src="images/1.png" alt="x" /><img src="images/2.jpg" alt="x" />'
+    );
+    expect(images[0].equals(png)).toBe(true);
+    expect(images[1].equals(jpeg)).toBe(true);
+  });
+
+  it.each(['jpeg', 'png'] as const)(
+    'scales a 50-megapixel %s down to 12 megapixels',
+    async format => {
+      const photo = await solidImage(8192, 6144).toFormat(format).toBuffer();
+
+      const { images } = await exportImages(dataUri(photo));
+
+      expect(await sharp(images[0]).metadata()).toMatchObject({
+        format,
+        width: 4000,
+        height: 3000,
+      });
+    }
+  );
+
+  it('turns a scaled photo with EXIF rotation upright', async () => {
+    const photo = await solidImage(8064, 6048)
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+
+    const { images } = await exportImages(dataUri(photo, 'image/jpeg'));
+
+    const { width, height } = await sharp(images[0]).metadata();
+    expect([width, height]).toEqual([3000, 4000]);
+  });
+
+  it.each(['gif', 'webp'] as const)('converts %s to PNG', async format => {
+    const data = await solidImage(30, 20).toFormat(format).toBuffer();
+
+    const { names, images } = await exportImages(dataUri(data));
+
+    expect(names).toEqual(['images/1.png']);
+    expect(await sharp(images[0]).metadata()).toMatchObject({
+      format: 'png',
+      width: 30,
+      height: 20,
+    });
+  });
+
+  it('rejects larger images from their header', async () => {
+    const image = await solidImage(100, 100).png().toBuffer();
+    image.writeUInt32BE(8000, 16); // Width and height, the data stays small
+    image.writeUInt32BE(8000, 20);
+    image.writeUInt32BE(crc32(image.subarray(12, 29)), 29);
+
+    await expect(exportImages(dataUri(image))).rejects.toThrow(
+      new ImageLimitError('Images must not have more than 51 megapixels')
+    );
+    expect(engineRuns).toHaveLength(0);
+  });
+
+  it('limits the pixels of all images in a document', async () => {
+    const uris = await Promise.all(
+      [1, 2, 3, 4, 5].map(async i =>
+        dataUri(
+          await solidImage(5000, 5000 - i)
+            .png()
+            .toBuffer()
+        )
+      )
+    );
+
+    await expect(exportImages(...uris)).rejects.toThrow(ImageLimitError);
+    expect(engineRuns).toHaveLength(0);
+  });
+
+  it('limits the number of images in a document', async () => {
+    const png = await solidImage(1, 1).png().toBuffer();
+    const uris = Array.from({ length: 101 }, (_, i) =>
+      dataUri(png, `image/x${i}`)
+    );
+
+    await expect(exportImages(...uris)).rejects.toThrow(ImageLimitError);
+  });
+
+  it('shows a note for SVG and unreadable images', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+
+    const { html, images } = await exportImages(
+      dataUri(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')),
+      'data:image/png,text',
+      'data:image/png;base64,%'
+    );
+
+    expect(html).toBe('[Image could not be embedded]'.repeat(3));
+    expect(images).toHaveLength(0);
+    expect(consoleError).toHaveBeenCalledTimes(3);
+  });
+
+  it('saves the uploaded image once, however often it is used', async () => {
+    const png = await solidImage(30, 20).png().toBuffer();
+    documentImages = ['data:image/upload,'];
+
+    await convertToPdf({
+      markdown: '[IMAGE_PLACEHOLDER]\n'.repeat(3),
+      styles,
+      image: { base64: png.toString('base64'), mimeType: 'image/png' },
+    });
+
+    expect(runs[0].markdown).toBe('![image](data:image/upload,)\n'.repeat(3));
+    expect(engineRuns[0].images).toEqual({ 'images/1.png': png });
   });
 });
 
@@ -267,8 +455,12 @@ describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
         '--lua-filter',
         join(dir, 'filter.lua'),
       ],
-      { input: markdown, encoding: 'utf-8' }
+      { input: markdown, encoding: 'utf-8', cwd: dir }
     );
+  }
+
+  function readImageList() {
+    return readFileSync(join(dir, IMAGE_LIST_FILE), 'utf-8');
   }
 
   it('drops HTML tags but keeps text and line breaks', () => {
@@ -284,11 +476,32 @@ describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
     );
   });
 
-  it('keeps embedded images and their size', () => {
+  it('lists embedded images and keeps their size', () => {
     const html = render('a ![alt](data:image/png;base64,AA==){width=50%}');
 
-    expect(html).toContain('src="data:image/png;base64,AA=="');
+    expect(html).toContain('<img src="image-1"');
     expect(html).toMatch(/width:50(\.0)?%/);
+    expect(readImageList()).toBe('data:image/png;base64,AA==\n');
+  });
+
+  it('lists each image once, wherever the document uses it', () => {
+    const html = render(
+      [
+        '![a][ref] ![b][ref] [![c](DATA:image/gif;base64,BB==)](#d)',
+        '| ![d][ref] |\n|---|\n| ![e](data:image/svg+xml,x) |',
+        'Note[^1]\n\n[^1]: ![f](data:image/gif;base64,CC==)',
+        '[ref]: data:image/png;base64,AA==',
+      ].join('\n\n')
+    );
+
+    expect(html).not.toMatch(/data:/i);
+    expect(html.match(/src="image-1"/g)).toHaveLength(3);
+    expect(readImageList().trim().split('\n').sort()).toEqual([
+      'DATA:image/gif;base64,BB==',
+      'data:image/gif;base64,CC==',
+      'data:image/png;base64,AA==',
+      'data:image/svg+xml,x',
+    ]);
   });
 
   it('replaces linked images with their alt text', () => {
