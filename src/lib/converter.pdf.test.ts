@@ -330,8 +330,8 @@ describe('PDF images', () => {
     expect(images[1].equals(jpeg)).toBe(true);
   });
 
-  it('scales a 48-megapixel photo down and turns it upright', async () => {
-    const photo = await solidImage(8064, 6048)
+  it('scales a photo over 25 megapixels down and turns it upright', async () => {
+    const photo = await solidImage(5920, 4440)
       .jpeg()
       .withMetadata({ orientation: 6 })
       .toBuffer();
