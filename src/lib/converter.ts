@@ -23,7 +23,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 import { promisify } from 'util';
 import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
 
@@ -491,15 +491,20 @@ const MAX_DOCUMENT_PIXELS = 100_000_000;
 const MIN_IMAGE_COST = 1_000_000;
 const DOCUMENT_LIMIT_MESSAGE = `Images in one document must not have more than ${MAX_DOCUMENT_PIXELS / 1_000_000} megapixels in total, and each one counts as at least ${MIN_IMAGE_COST / 1_000_000}`;
 
+// PNG files that DOCX export creates can be far larger than their source. The docx
+// library zips all of them in one step that blocks the server, so the images of a
+// document share this size. Screenshots compress well and stay far below it.
+const MAX_CONVERTED_BYTES = 50_000_000;
+
 // Even parsing an SVG can take seconds, so sharp must never see one
 sharp.block({ operation: ['VipsForeignLoadSvg'] });
 
-const IMAGE_SIGNATURES = [
-  /^\xff\xd8\xff/, // JPEG
-  /^\x89PNG\r\n\x1a\n/,
-  /^GIF8[79]a/,
-  /^RIFF[^]{4}WEBP/,
-];
+const IMAGE_SIGNATURES = {
+  jpeg: /^\xff\xd8\xff/,
+  png: /^\x89PNG\r\n\x1a\n/,
+  gif: /^GIF8[79]a/,
+  webp: /^RIFF[^]{4}WEBP/,
+};
 
 interface EmbeddedImage {
   data: Buffer;
@@ -537,7 +542,9 @@ async function openImage(
   budget.pixels -= MIN_IMAGE_COST;
 
   const header = source.toString('latin1', 0, 12);
-  if (!IMAGE_SIGNATURES.some(signature => signature.test(header))) {
+  if (
+    !Object.values(IMAGE_SIGNATURES).some(signature => signature.test(header))
+  ) {
     throw new Error('Not a PNG, JPEG, GIF or WebP image');
   }
 
@@ -612,7 +619,8 @@ async function loadPdfImage(
 async function loadImage(
   source: Buffer,
   budget: { pixels: number },
-  deadline: number
+  deadline: number,
+  maxPngBytes: number
 ): Promise<EmbeddedImage> {
   const { image, format, orientation, width, height } = await openImage(
     source,
@@ -648,7 +656,31 @@ async function loadImage(
         type: 'jpg',
         ...size,
       }
-    : { data: await upright.png().toBuffer(), type: 'png', ...size };
+    : { data: await toLimitedPng(upright, maxPngBytes), type: 'png', ...size };
+}
+
+// Scale an image down when its PNG file would be too large
+async function toLimitedPng(image: Sharp, maxBytes: number): Promise<Buffer> {
+  const { data, info } = await image
+    .clone()
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  if (data.length <= maxBytes) return data;
+
+  // With 8 bits per channel, a PNG is hardly ever larger than its raw pixels
+  const maxPixels = maxBytes / info.channels;
+  const scale = Math.min(1, Math.sqrt(maxPixels / (info.width * info.height)));
+  return image
+    .clone()
+    .resize({ width: Math.max(1, Math.floor(info.width * scale)) })
+    .toColourspace('srgb')
+    .png()
+    .toBuffer();
+}
+
+function isWebp(base64: string): boolean {
+  const header = Buffer.from(base64.slice(0, 16), 'base64').toString('latin1');
+  return IMAGE_SIGNATURES.webp.test(header);
 }
 
 function checkDocxProgress(deadline: number, signal: AbortSignal | undefined) {
@@ -681,13 +713,16 @@ async function loadImages(
 
   const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
+  const webpCount = [...sources.values()].filter(isWebp).length;
+  const maxPngBytes = MAX_CONVERTED_BYTES / Math.max(1, webpCount);
   for (const [key, base64] of sources) {
     checkDocxProgress(deadline, signal);
     try {
       const image = await loadImage(
         Buffer.from(base64, 'base64'),
         budget,
-        deadline
+        deadline,
+        maxPngBytes
       );
       images.set(key, createImageRun(image));
     } catch (error) {
