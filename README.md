@@ -368,7 +368,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 - Verify the image is properly base64-encoded
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
-- `[Image could not be embedded]` marks an image that is corrupt or not allowed; the server log has the reason
+- `[Image could not be embedded]` marks an image that cannot be read or is not allowed; the server log has the reason. In PDF, a damaged image of up to 25 megapixels can leave an empty space instead, because only its header is checked
 - The upload accepts PNG, JPEG and GIF images of up to 3.5 MB
 - PDF embeds PNG, JPEG, GIF and WebP, but no other formats such as SVG. Images over 25 megapixels are scaled down to 12. An export fails with a message when an image has more than 51 megapixels, or all images together more than 100, where every image counts as at least one
 - DOCX embeds PNG, JPEG, GIF and WebP; it does not embed other formats, images over 25 megapixels, or more than 100 megapixels per document, where every image counts as at least one
