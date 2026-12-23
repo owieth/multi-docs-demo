@@ -820,6 +820,7 @@ interface BlockContext {
   indent: number; // twips
   listLevel: number;
   textOptions: InlineOptions;
+  checkTime: () => void; // Throws when the export takes too long
   paragraphSpacing: ISpacingProperties;
 }
 
@@ -836,7 +837,8 @@ function renderList(
   list: Tokens.List,
   context: BlockContext
 ): (Paragraph | Table)[] {
-  const { styles, images, numbering, listLevel, textOptions } = context;
+  const { styles, images, numbering, listLevel, textOptions, checkTime } =
+    context;
   const level = Math.min(listLevel, MAX_LIST_LEVEL);
   const indent =
     context.indent + (listLevel <= MAX_LIST_LEVEL ? LIST_INDENT : 0);
@@ -859,6 +861,7 @@ function renderList(
   }
 
   return list.items.flatMap(item => {
+    checkTime();
     const checkbox = item.tokens.filter(token => token.type === 'checkbox');
     const blocks = item.tokens.filter(token => token.type !== 'checkbox');
     const [first, ...rest] = blocks;
@@ -886,12 +889,13 @@ function renderList(
 }
 
 function renderTable(table: Tokens.Table, context: BlockContext): Table {
-  const { styles, images, textOptions } = context;
+  const { styles, images, textOptions, checkTime } = context;
   const width = Math.max(CONTENT_WIDTH - context.indent, MIN_TABLE_WIDTH);
   const columnWidth = Math.floor(width / table.header.length);
 
-  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) =>
-    new TableRow({
+  const renderRow = (cells: Tokens.TableCell[], isHeader: boolean) => {
+    checkTime();
+    return new TableRow({
       tableHeader: isHeader,
       cantSplit: true,
       children: cells.map(
@@ -916,6 +920,7 @@ function renderTable(table: Tokens.Table, context: BlockContext): Table {
           })
       ),
     });
+  };
 
   return new Table({
     width: { size: columnWidth * table.header.length, type: WidthType.DXA },
@@ -941,7 +946,7 @@ function renderBlocks(
   tokens: Token[],
   context: BlockContext
 ): (Paragraph | Table)[] {
-  const { styles, images, textOptions, paragraphSpacing } = context;
+  const { styles, images, textOptions, checkTime, paragraphSpacing } = context;
   const indent = context.indent ? { left: context.indent } : undefined;
   const children: (Paragraph | Table)[] = [];
 
@@ -949,6 +954,7 @@ function renderBlocks(
   const secondaryColor = hexToDocxColor(styles.secondaryColor);
 
   for (const token of tokens) {
+    checkTime();
     if (token.type === 'heading') {
       const heading = token as Tokens.Heading;
       const isH1 = heading.depth === 1;
@@ -1043,6 +1049,7 @@ function renderBlocks(
 export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
   const deadline = Date.now() + EXPORT_TIMEOUT_MS;
+  const checkTime = () => checkDocxDeadline(deadline);
 
   const processedMarkdown = processImagePlaceholders(
     markdown,
@@ -1052,7 +1059,6 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
   const images = await loadImages(tokens, image, deadline);
-  checkDocxDeadline(deadline);
 
   const numbering: BlockContext['numbering'] = [];
   const children = renderBlocks(tokens, {
@@ -1062,10 +1068,11 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
     indent: 0,
     listLevel: 0,
     textOptions: {},
+    checkTime,
     paragraphSpacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
   });
 
-  checkDocxDeadline(deadline);
+  checkTime();
   const doc = new Document({
     numbering: { config: numbering },
     sections: [

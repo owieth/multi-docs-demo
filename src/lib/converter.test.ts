@@ -487,6 +487,21 @@ describe('DOCX time limit', () => {
     }
   );
 
+  // The time is read once at the start, then by one check after another
+  it.each([
+    { name: 'before the second block', markdown: '# a\n# b', checks: 1 },
+    { name: 'before the second list item', markdown: '- a\n- b', checks: 2 },
+    { name: 'before a table row', markdown: '|a|\n|-|\n|b|', checks: 2 },
+    { name: 'before the file is written', markdown: '# a\n# b', checks: 2 },
+  ])('stops when the time is up $name', async ({ markdown, checks }) => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    for (let i = 0; i <= checks; i++) now.mockReturnValueOnce(start);
+    now.mockReturnValueOnce(start + 30_000);
+
+    await expect(renderDocx(markdown)).rejects.toThrow(ExportTimeoutError);
+  });
+
   it('stops when the last image used up the time', async () => {
     let now = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
