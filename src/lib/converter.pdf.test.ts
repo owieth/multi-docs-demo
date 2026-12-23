@@ -422,11 +422,16 @@ describe('PDF images', () => {
   });
 
   it('limits the pixels of all images in a document', async () => {
-    const uris = await Promise.all(
-      [1, 2, 3, 4, 5].map(async i => dataUri(await pngWithSize(5000, 5000 - i)))
-    );
+    const images = await Promise.all([
+      pngWithSize(5000, 5000),
+      pngWithSize(5000, 4999),
+      pngWithSize(5000, 4998),
+      pngWithSize(8000, 6250),
+    ]);
 
-    await expect(exportImages(...uris)).rejects.toThrow(ImageLimitError);
+    await expect(
+      exportImages(...images.map(image => dataUri(image)))
+    ).rejects.toThrow(ImageLimitError);
     expect(engineRuns).toHaveLength(0);
   });
 
