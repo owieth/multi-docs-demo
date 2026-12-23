@@ -100,6 +100,38 @@ describe('parseDocument', () => {
     expect(() => parseDocument(markdown)).toThrow(/too complex/);
   });
 
+  describe('when the time limit is reached', () => {
+    const timeout = () => {
+      throw Object.assign(new Error('Script execution timed out'), {
+        code: 'ERR_SCRIPT_EXECUTION_TIMEOUT',
+      });
+    };
+
+    it('tries again when the processor was busy with other work', () => {
+      const cpuUsage = vi
+        .spyOn(process, 'threadCpuUsage')
+        .mockReturnValue({ user: 500_000, system: 0 });
+      vi.mocked(runInNewContext).mockClear().mockImplementationOnce(timeout);
+
+      expect(parseDocument('# Title')).toEqual(marked.lexer('# Title'));
+      expect(
+        vi.mocked(runInNewContext).mock.calls.map(([, , options]) => options)
+      ).toEqual([{ timeout: 2000 }, { timeout: 8000 }]);
+      cpuUsage.mockRestore();
+    });
+
+    it('does not try again when parsing used the time', () => {
+      const cpuUsage = vi
+        .spyOn(process, 'threadCpuUsage')
+        .mockReturnValue({ user: 1_900_000, system: 0 });
+      vi.mocked(runInNewContext).mockClear().mockImplementationOnce(timeout);
+
+      expect(() => parseDocument('# Title')).toThrow(/too complex/);
+      expect(runInNewContext).toHaveBeenCalledOnce();
+      cpuUsage.mockRestore();
+    });
+  });
+
   it('checks the text length before parsing', () => {
     expect(() => parseDocument('a'.repeat(2_000_001))).toThrow(
       /2 million characters/

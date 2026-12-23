@@ -26,8 +26,11 @@ const TABLE_CELL_PARTS = 2;
 // Deeper nesting can overflow the stack
 const MAX_DEPTH = 100;
 
-// Some short texts take minutes to parse
-const PARSE_TIMEOUT_MS = 1000;
+// Some short texts take minutes to parse. The largest books take up to 0.25
+// seconds. This is processor time, so that a busy or slow server does not reject
+// more documents than others.
+const MAX_PARSE_CPU_MS = 2000;
+const MAX_PARSE_WALL_MS = 20_000;
 
 const TOO_LONG_MESSAGE = `The document is too long to export. It can have up to ${MAX_PARTS.toLocaleString('en-US')} parts, such as paragraphs, lines of code, table cells and formatted words. Please split it into several documents.`;
 const TOO_DEEP_MESSAGE =
@@ -101,24 +104,37 @@ function checkParts(tokens: Token[]): void {
   visit(tokens, 1);
 }
 
-// The time limit of a vm context also stops a single slow regular expression
-function lexWithTimeLimit(markdown: string): TokensList {
+// The time limit of a vm context also stops a single slow regular expression,
+// but it counts the time that the process waits for the processor. When most of
+// the limit was waiting, the text gets a second and longer attempt.
+function lexWithTimeLimit(
+  markdown: string,
+  timeout = MAX_PARSE_CPU_MS
+): TokensList {
+  const start = process.threadCpuUsage();
   parsedCells = 0;
   try {
     return runInNewContext(
       'lex()',
       { lex: () => parser.lexer(markdown) },
-      { timeout: PARSE_TIMEOUT_MS }
+      { timeout }
     );
   } catch (error) {
     if (error instanceof RangeError) {
       throw new DocumentLimitError(TOO_DEEP_MESSAGE);
     }
-    if (Object(error).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
-      throw new DocumentLimitError(TOO_COMPLEX_MESSAGE);
-    }
-    throw error;
+    if (Object(error).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
   }
+
+  const { user, system } = process.threadCpuUsage(start);
+  const cpuShare = (user + system) / 1000 / timeout;
+  if (timeout > MAX_PARSE_CPU_MS || cpuShare > 0.8) {
+    throw new DocumentLimitError(TOO_COMPLEX_MESSAGE);
+  }
+  return lexWithTimeLimit(
+    markdown,
+    Math.min(MAX_PARSE_WALL_MS, Math.ceil(MAX_PARSE_CPU_MS / cpuShare))
+  );
 }
 
 // Parse markdown, or throw a DocumentLimitError when it is too much to export
