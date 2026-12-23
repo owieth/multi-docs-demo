@@ -321,7 +321,8 @@ $body$
 // paths in the same order, with null for images that cannot be embedded.
 async function savePdfImages(
   workDir: string,
-  uploadedImage: ConvertOptions['image']
+  uploadedImage: ConvertOptions['image'],
+  deadline: number
 ): Promise<(string | null)[]> {
   const list = await readFile(join(workDir, IMAGE_LIST_FILE), 'utf-8');
   const uris = list.split('\n').filter(Boolean);
@@ -329,6 +330,7 @@ async function savePdfImages(
   const paths: (string | null)[] = [];
 
   for (const uri of uris) {
+    if (Date.now() >= deadline) throw new Error('PDF export timed out');
     try {
       const base64 =
         uri === UPLOADED_IMAGE_URI
@@ -338,7 +340,8 @@ async function savePdfImages(
             )?.[1];
       const { data, type } = await loadPdfImage(
         Buffer.from(base64 ?? '', 'base64'),
-        budget
+        budget,
+        deadline
       );
       const path = `images/${paths.length + 1}.${type}`;
       await writeFile(join(workDir, path), data);
@@ -395,7 +398,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
       htmlPath,
     ]);
 
-    const imagePaths = await savePdfImages(workDir, image);
+    const imagePaths = await savePdfImages(workDir, image, deadline);
     const html = await readFile(htmlPath, 'utf-8');
     await writeFile(
       htmlPath,
@@ -445,6 +448,14 @@ const MAX_INPUT_PIXELS = 25_000_000;
 // than the PDF engine for the original. The limit covers 50-megapixel phones.
 const MAX_SCALABLE_PIXELS = 51_000_000;
 const SCALED_PIXELS = 12_000_000;
+
+// sharp cannot be stopped from outside, so the work on one PDF image is limited.
+// Longer sides are slow to scale, and JPEG files cannot have them anyway. The
+// timeout of sharp only starts after all scans of a progressive JPEG are read,
+// which are usually about ten.
+const MAX_IMAGE_SIDE = 65_535;
+const MAX_JPEG_SCANS = 100;
+const MAX_IMAGE_SECONDS = 10;
 
 // Shared by all images in a document. Small images cost time too, so each one
 // counts as at least MIN_IMAGE_COST pixels
@@ -511,10 +522,15 @@ async function openImage(
   return { image, format, orientation, width, height };
 }
 
+function countJpegScans(source: Buffer): number {
+  return source.toString('latin1').split('\xff\xda').length - 1;
+}
+
 // The PDF engine only gets PNG and JPEG files with a known size
 async function loadPdfImage(
   source: Buffer,
-  budget: { pixels: number }
+  budget: { pixels: number },
+  deadline: number
 ): Promise<{ data: Buffer; type: 'jpg' | 'png' }> {
   if (budget.pixels < MIN_IMAGE_COST) {
     throw new ImageLimitError(DOCUMENT_LIMIT_MESSAGE);
@@ -525,11 +541,25 @@ async function loadPdfImage(
     budget,
     MAX_SCALABLE_PIXELS
   );
+  if (Math.max(width, height) > MAX_IMAGE_SIDE) {
+    throw new ImageLimitError(
+      `Images must not be wider or higher than ${MAX_IMAGE_SIDE} pixels`
+    );
+  }
+
+  const secondsLeft = Math.ceil((deadline - Date.now()) / 1000);
+  image.timeout({
+    seconds: Math.min(MAX_IMAGE_SECONDS, Math.max(1, secondsLeft)),
+  });
   const type = format === 'jpeg' ? 'jpg' : 'png';
 
   if (width * height <= MAX_INPUT_PIXELS) {
     const isSupported = format === 'jpeg' || format === 'png';
     return { data: isSupported ? source : await image.png().toBuffer(), type };
+  }
+
+  if (type === 'jpg' && countJpegScans(source) > MAX_JPEG_SCANS) {
+    throw new Error('JPEG has too many scans');
   }
 
   const scale = Math.sqrt(SCALED_PIXELS / (width * height));
