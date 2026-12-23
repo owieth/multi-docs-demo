@@ -26,6 +26,7 @@ import { join } from 'path';
 import sharp from 'sharp';
 import { promisify } from 'util';
 import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
+import { IMAGE_PLACEHOLDER, parseDocument } from './parse-document';
 
 const execFileAsync = promisify(execFile);
 
@@ -384,6 +385,13 @@ async function runProcess(
 export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image, signal } = options;
 
+  const processedMarkdown = processImagePlaceholders(
+    markdown,
+    image && `![image](${UPLOADED_IMAGE_URI})`
+  );
+  // Pandoc reads the markdown itself, this only checks the limits
+  parseDocument(processedMarkdown);
+
   const workDir = await mkdtemp(join(tmpdir(), 'convert-'));
   const inputPath = join(workDir, 'input.md');
   const templatePath = join(workDir, 'template.html');
@@ -393,11 +401,6 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
   const outputPath = join(workDir, 'output.pdf');
 
   try {
-    const processedMarkdown = processImagePlaceholders(
-      markdown,
-      image && `![image](${UPLOADED_IMAGE_URI})`
-    );
-
     // Fetch Google Font CSS for embedding
     const fontCSS = await getGoogleFontCSS(styles.fontFamily);
 
@@ -460,7 +463,6 @@ type InlineOptions = Pick<
 
 type ImageMap = Map<string, ImageRun | null>;
 
-const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 const IMAGE_FAILED_TEXT = '[Image could not be embedded]';
 
 // Content area of the A4 page in pixels at 96 dpi, rounded down
@@ -1060,7 +1062,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   );
 
   // Parse markdown to tokens
-  const tokens = marked.lexer(processedMarkdown);
+  const tokens = parseDocument(processedMarkdown);
   const images = await loadImages(tokens, image, deadline, signal);
 
   const numbering: BlockContext['numbering'] = [];

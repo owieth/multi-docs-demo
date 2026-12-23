@@ -12,6 +12,7 @@ import {
   parseInlineTokens,
   type ConvertOptions,
 } from './converter';
+import { DocumentLimitError } from './text-limit';
 
 const styles: StyleConfig = {
   fontFamily: 'Lato',
@@ -561,6 +562,14 @@ describe('DOCX abort signal', () => {
 });
 
 describe('convertToDocx', () => {
+  it('rejects a document with too many parts', async () => {
+    const markdown = 'a\n\n'.repeat(25_001);
+
+    await expect(convertToDocx({ markdown, styles })).rejects.toThrow(
+      DocumentLimitError
+    );
+  });
+
   it('styles headings by level', async () => {
     const [h1, h2, h3] = await renderDocx('# One\n\n## Two\n\n### Three');
 
