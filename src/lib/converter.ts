@@ -23,8 +23,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { marked, Token, Tokens, TokensList } from 'marked';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import sharp, { type Sharp } from 'sharp';
+import sharp from 'sharp';
 import { promisify } from 'util';
+import { PngBudget } from './converted-png';
 import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
 
 const execFileAsync = promisify(execFile);
@@ -489,12 +490,11 @@ const MAX_IMAGE_SECONDS = 10;
 // counts as at least MIN_IMAGE_COST pixels
 const MAX_DOCUMENT_PIXELS = 100_000_000;
 const MIN_IMAGE_COST = 1_000_000;
-const MAX_DOCUMENT_IMAGES = MAX_DOCUMENT_PIXELS / MIN_IMAGE_COST;
 const DOCUMENT_LIMIT_MESSAGE = `Images in one document must not have more than ${MAX_DOCUMENT_PIXELS / 1_000_000} megapixels in total, and each one counts as at least ${MIN_IMAGE_COST / 1_000_000}`;
 
 // PNG files that DOCX export creates can be far larger than their source. The docx
-// library zips all of them in one step that blocks the server, so the images of a
-// document share this size. Screenshots compress well and stay far below it.
+// library zips all of them in one step that blocks the server, so together they
+// may not take more. Screenshots compress well and usually stay far below it.
 const MAX_CONVERTED_BYTES = 50_000_000;
 
 // Even parsing an SVG can take seconds, so sharp must never see one
@@ -531,11 +531,6 @@ export class ExportTimeoutError extends Error {
   }
 }
 
-function hasImageSignature(source: Buffer): boolean {
-  const header = source.toString('latin1', 0, 12);
-  return IMAGE_SIGNATURES.some(signature => signature.test(header));
-}
-
 // Check the type and size of an image without decoding it
 async function openImage(
   source: Buffer,
@@ -547,7 +542,8 @@ async function openImage(
   }
   budget.pixels -= MIN_IMAGE_COST;
 
-  if (!hasImageSignature(source)) {
+  const header = source.toString('latin1', 0, 12);
+  if (!IMAGE_SIGNATURES.some(signature => signature.test(header))) {
     throw new Error('Not a PNG, JPEG, GIF or WebP image');
   }
 
@@ -619,12 +615,13 @@ async function loadPdfImage(
   };
 }
 
+// Returns a function that gives the image, for use after all images are loaded
 async function loadImage(
   source: Buffer,
   budget: { pixels: number },
   deadline: number,
-  maxPngBytes: number
-): Promise<EmbeddedImage> {
+  pngBudget: PngBudget
+): Promise<() => Promise<EmbeddedImage>> {
   const { image, format, orientation, width, height } = await openImage(
     source,
     budget,
@@ -648,49 +645,17 @@ async function loadImage(
     // Decodes every pixel, so truncated files throw. The timeout does not apply
     // here, but the checks above keep this short.
     await image.stats();
-    return { data: source, type, ...size };
+    return async () => ({ data: source, type, ...size });
   }
 
   // DOCX cannot hold formats such as WebP, and viewers may ignore EXIF rotation
   const upright = image.autoOrient();
-  return format === 'jpeg'
-    ? {
-        data: await upright.jpeg({ quality: 90 }).toBuffer(),
-        type: 'jpg',
-        ...size,
-      }
-    : { data: await toLimitedPng(upright, maxPngBytes), type: 'png', ...size };
-}
-
-// Scale an image down when its PNG file would be too large
-async function toLimitedPng(image: Sharp, maxBytes: number): Promise<Buffer> {
-  const { data, info } = await image
-    .clone()
-    .png()
-    .toBuffer({ resolveWithObject: true });
-  if (data.length <= maxBytes) return data;
-
-  // With 8 bits per channel, a PNG is hardly ever larger than its raw pixels
-  const maxPixels = maxBytes / info.channels;
-  const scale = Math.min(1, Math.sqrt(maxPixels / (info.width * info.height)));
-  return image
-    .clone()
-    .resize({ width: Math.max(1, Math.floor(info.width * scale)) })
-    .toColourspace('srgb')
-    .png()
-    .toBuffer();
-}
-
-// True for images that loadImage turns into a new PNG file
-async function becomesPng(base64: string): Promise<boolean> {
-  const source = Buffer.from(base64, 'base64');
-  if (!hasImageSignature(source)) return false;
-  try {
-    const { format, orientation = 1 } = await sharp(source).metadata();
-    return format === 'webp' || (format === 'png' && orientation !== 1);
-  } catch {
-    return false; // Reported when the image is loaded
+  if (format === 'jpeg') {
+    const data = await upright.jpeg({ quality: 90 }).toBuffer();
+    return async () => ({ data, type: 'jpg', ...size });
   }
+  const getPng = await pngBudget.add(upright);
+  return async () => ({ data: await getPng(), type: 'png', ...size });
 }
 
 function checkDocxProgress(deadline: number, signal: AbortSignal | undefined) {
@@ -723,29 +688,31 @@ async function loadImages(
 
   const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
-  // Documents with more images than this are rejected below
-  const candidates = [...sources.values()].slice(0, MAX_DOCUMENT_IMAGES);
-  let pngCount = 0;
-  for (const base64 of candidates) {
-    checkDocxProgress(deadline, signal);
-    if (await becomesPng(base64)) pngCount++;
-  }
-  const maxPngBytes = MAX_CONVERTED_BYTES / Math.max(1, pngCount);
-  for (const [key, base64] of sources) {
-    checkDocxProgress(deadline, signal);
-    try {
-      const image = await loadImage(
-        Buffer.from(base64, 'base64'),
-        budget,
-        deadline,
-        maxPngBytes
-      );
-      images.set(key, createImageRun(image));
-    } catch (error) {
-      if (error instanceof ImageLimitError) throw error;
-      console.error('Could not embed image in DOCX:', error);
+  const pngBudget = new PngBudget(MAX_CONVERTED_BYTES);
+  const loaded = new Map<string, () => Promise<EmbeddedImage>>();
+
+  const forEachImage = async <T>(
+    entries: Map<string, T>,
+    process: (key: string, value: T) => Promise<void>
+  ) => {
+    for (const [key, value] of entries) {
+      checkDocxProgress(deadline, signal);
+      try {
+        await process(key, value);
+      } catch (error) {
+        if (error instanceof ImageLimitError) throw error;
+        console.error('Could not embed image in DOCX:', error);
+      }
     }
-  }
+  };
+
+  await forEachImage(sources, async (key, base64) => {
+    const source = Buffer.from(base64, 'base64');
+    loaded.set(key, await loadImage(source, budget, deadline, pngBudget));
+  });
+  await forEachImage(loaded, async (key, getImage) => {
+    images.set(key, createImageRun(await getImage()));
+  });
   return images;
 }
 

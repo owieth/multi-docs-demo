@@ -4,7 +4,8 @@ import { Document, ImageRun, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp, { type Stats } from 'sharp';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PngBudget } from './converted-png';
 import {
   convertToDocx,
   ExportTimeoutError,
@@ -19,6 +20,19 @@ const styles: StyleConfig = {
   primaryColor: '#112233',
   secondaryColor: '#445566',
 };
+
+const { PngBudget: RealPngBudget } =
+  await vi.importActual<typeof import('./converted-png')>('./converted-png');
+
+vi.mock('./converted-png', async importOriginal => {
+  const original = await importOriginal<typeof import('./converted-png')>();
+  return {
+    ...original,
+    PngBudget: vi.fn(function (maxBytes: number) {
+      return new original.PngBudget(maxBytes);
+    }),
+  };
+});
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -304,112 +318,42 @@ describe('DOCX images', () => {
     expect((await sharp(embedded.data).metadata()).format).toBe('png');
   });
 
-  describe('with many converted images', () => {
-    const noise = (channels: 3 | 4) =>
-      sharp(randomBytes(700 * 600 * channels), {
-        raw: { width: 700, height: 600, channels },
-      });
-
-    // Each one lowers the size that a converted image may have
-    let smallImages: string[];
-    beforeAll(async () => {
-      smallImages = await Promise.all(
-        Array.from({ length: 49 }, async (_, i) =>
-          markdownImage(
-            await sharp({
-              create: {
-                width: 2,
-                height: 2,
-                channels: 3,
-                background: { r: i * 2, g: 0, b: 0 },
-              },
-            })
-              .webp({ lossless: true })
-              .toBuffer()
-          )
-        )
-      );
+  it('scales converted images that are too large together', async () => {
+    const photo = sharp(randomBytes(300 * 200 * 3), {
+      raw: { width: 300, height: 200, channels: 3 },
+    });
+    const webp = await photo.clone().webp({ lossless: true }).toBuffer();
+    const rotated = await photo
+      .clone()
+      .withMetadata({ orientation: 6 })
+      .png()
+      .toBuffer();
+    const unchanged = await photo.clone().png().toBuffer();
+    vi.mocked(PngBudget).mockImplementationOnce(function (maxBytes) {
+      expect(maxBytes).toBe(50_000_000);
+      return new RealPngBudget(100_000);
     });
 
-    async function embedLargest(source: Buffer, others: string[]) {
-      const docx = await convertToDocx({
-        markdown: [markdownImage(source), ...others].join('\n\n'),
-        styles,
-      });
-      const zip = await JSZip.loadAsync(docx);
-      const xml = await zip.file('word/document.xml')!.async('string');
-      const files = await Promise.all(
-        zip.file(/^word\/media\//).map(file => file.async('nodebuffer'))
-      );
-      const data = files.sort((a, b) => b.length - a.length)[0];
-      const { width, height, channels } = await sharp(data).metadata();
-      return {
-        data,
-        pixels: [width, height],
-        channels,
-        extent: xml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/)?.slice(1),
-      };
-    }
-
-    it('scales large PNG files down and keeps their size on the page', async () => {
-      const source = await noise(4).webp({ lossless: true }).toBuffer();
-
-      const original = await embedLargest(source, []);
-      const scaled = await embedLargest(source, smallImages);
-
-      expect(original.pixels).toEqual([700, 600]);
-      expect(original.data.length).toBeGreaterThan(1_000_000);
-      expect(scaled.data.length).toBeLessThan(1_010_000);
-      expect(scaled.pixels).toEqual([540, 463]);
-      expect(scaled.channels).toBe(4);
-      expect(scaled.extent).toEqual(original.extent);
+    const docx = await convertToDocx({
+      markdown: [webp, rotated, unchanged].map(markdownImage).join('\n\n'),
+      styles,
     });
 
-    it('scales large PNG files that had to be rotated', async () => {
-      const source = await noise(3)
-        .withMetadata({ orientation: 6 })
-        .png()
-        .toBuffer();
+    const zip = await JSZip.loadAsync(docx);
+    const files = await Promise.all(
+      zip.file(/^word\/media\//).map(file => file.async('nodebuffer'))
+    );
+    const scaled = files.filter(file => !file.equals(unchanged));
+    expect(scaled).toHaveLength(2);
+    expect(scaled[0].length + scaled[1].length).toBeLessThanOrEqual(100_000);
 
-      const { data, pixels } = await embedLargest(source, smallImages);
-
-      expect(data.length).toBeLessThan(1_010_000);
-      expect(pixels[0]).toBeLessThan(pixels[1]);
-    });
-
-    it('counts rotated PNG files too', async () => {
-      const rotated = await Promise.all(
-        Array.from({ length: 49 }, async (_, i) =>
-          markdownImage(
-            await solidImage(i + 1, 1)
-              .withMetadata({ orientation: 6 })
-              .png()
-              .toBuffer()
-          )
-        )
-      );
-      const source = await noise(3).webp({ lossless: true }).toBuffer();
-
-      const { data } = await embedLargest(source, rotated);
-
-      expect(data.length).toBeLessThan(1_010_000);
-    });
-
-    it('never changes images that need no conversion', async () => {
-      const source = await noise(3).png().toBuffer();
-
-      const { data } = await embedLargest(source, smallImages);
-
-      expect(data.equals(source)).toBe(true);
-    });
-
-    it('keeps the pixels of images that compress well', async () => {
-      const source = await solidImage(1920, 1080).webp().toBuffer();
-
-      expect((await embedLargest(source, smallImages)).pixels).toEqual([
-        1920, 1080,
-      ]);
-    });
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const extents = [...xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)];
+    expect(extents.map(([, cx, cy]) => [+cx / 9525, +cy / 9525])).toEqual([
+      [300, 200],
+      [200, 300],
+      [300, 200],
+    ]);
   });
 
   it('turns photos with EXIF rotation upright', async () => {
