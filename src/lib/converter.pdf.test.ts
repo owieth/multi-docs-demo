@@ -125,7 +125,7 @@ afterEach(() => {
 describe('convertToPdf', () => {
   it('starts no process for a document that is too long', async () => {
     await expect(
-      convertToPdf({ markdown: 'a\n\n'.repeat(25_001), styles })
+      convertToPdf({ markdown: 'a\n\n'.repeat(50_001), styles })
     ).rejects.toThrow(/too long to export/);
     expect(execFile).not.toHaveBeenCalled();
   });

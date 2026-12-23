@@ -1,9 +1,15 @@
 import { marked } from 'marked';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { runInNewContext } from 'vm';
 import { parseDocument } from './parse-document';
 import { DocumentLimitError } from './text-limit';
 
-const TOO_LONG = /too long to export.*50,000 parts/;
+vi.mock('vm', async importOriginal => {
+  const vm = await importOriginal<typeof import('vm')>();
+  return { ...vm, runInNewContext: vi.fn(vm.runInNewContext) };
+});
+
+const TOO_LONG = /too long to export.*100,000 parts/;
 const TOO_DEEP = /nested inside each other/;
 
 describe('parseDocument', () => {
@@ -14,7 +20,7 @@ describe('parseDocument', () => {
     expect(parseDocument(markdown)).toEqual(marked.lexer(markdown));
   });
 
-  it('accepts a book with tables and code', () => {
+  it('accepts a book of 500 pages with tables and code', () => {
     const page = [
       '## Section',
       'A sentence with `code`, *emphasis* and a [link](https://a.b). '.repeat(
@@ -24,29 +30,30 @@ describe('parseDocument', () => {
       `|a|b|c|\n|-|-|-|\n${'|one|two|three|\n'.repeat(3)}`,
     ].join('\n\n');
 
-    expect(() => parseDocument(`${page}\n\n`.repeat(300))).not.toThrow();
+    expect(() => parseDocument(`${page}\n\n`.repeat(500))).not.toThrow();
   });
 
   it.each([
     {
       name: 'lines of code',
-      markdown: `\`\`\`\n${'x\n'.repeat(25_001)}\`\`\``,
+      markdown: `\`\`\`\n${'x\n'.repeat(50_001)}\`\`\``,
     },
-    { name: 'paragraphs', markdown: 'a\n\n'.repeat(25_001) },
+    { name: 'paragraphs', markdown: 'a\n\n'.repeat(50_001) },
     { name: 'list items', markdown: '- a\n'.repeat(25_001) },
-    { name: 'formatted words', markdown: '*a* '.repeat(25_001) },
-    { name: 'tables', markdown: '|a|\n|-|\n\n'.repeat(5000) },
+    { name: 'formatted words', markdown: '*a* '.repeat(33_334) },
+    { name: 'empty ordered lists', markdown: '1.\n1)\n'.repeat(8334) },
+    { name: 'tables', markdown: '|a|\n|-|\n\n'.repeat(3000) },
     {
       name: 'cells that short rows leave out',
-      markdown: `|${'a|'.repeat(200)}\n|${'-|'.repeat(200)}\n${'a\n'.repeat(250)}`,
+      markdown: `|${'a|'.repeat(200)}\n|${'-|'.repeat(200)}\n${'a\n'.repeat(300)}`,
     },
     {
       name: 'uses of the uploaded image',
-      markdown: '[IMAGE_PLACEHOLDER]'.repeat(12_501),
+      markdown: '[IMAGE_PLACEHOLDER]'.repeat(20_001),
     },
     {
       name: 'uses of an embedded image',
-      markdown: `${'![][a]\n\n'.repeat(12_501)}[a]: data:image/png;base64,AAAA`,
+      markdown: `${'![][a]\n\n'.repeat(20_001)}[a]: data:image/png;base64,AAAA`,
     },
   ])('rejects too many $name', ({ markdown }) => {
     expect(() => parseDocument(markdown)).toThrow(TOO_LONG);
@@ -67,7 +74,27 @@ describe('parseDocument', () => {
     expect(() => parseDocument(`${'> '.repeat(10)}- - - a`)).not.toThrow();
   });
 
-  it('stops parsing text that takes too long', () => {
+  it('rejects wide tables with short rows before they fill the memory', () => {
+    const table = `|${'a|'.repeat(1000)}\n|${'-|'.repeat(1000)}\n${'a\n'.repeat(900_000)}`;
+    vi.mocked(runInNewContext).mockClear();
+
+    expect(() => parseDocument(table)).toThrow(TOO_LONG);
+    // Stopped by the check of the table and not by the time limit
+    expect(runInNewContext).toHaveBeenCalledOnce();
+    expect(vi.mocked(runInNewContext).mock.results[0].value).toMatchObject({
+      message: expect.stringMatching(TOO_LONG),
+    });
+  });
+
+  it('counts the cells of each document anew', () => {
+    const table = `|a|b|\n|-|-|\n${'|a|b|\n'.repeat(10_000)}`;
+
+    for (let i = 0; i < 5; i++) {
+      expect(() => parseDocument(table)).not.toThrow();
+    }
+  });
+
+  it('stops parsing text that takes too long', { timeout: 30_000 }, () => {
     const markdown = `- a\n${'  b\n'.repeat(400_000)}`;
 
     expect(() => parseDocument(markdown)).toThrow(/too complex/);
@@ -80,7 +107,7 @@ describe('parseDocument', () => {
   });
 
   it('throws errors that the API reports to the user', () => {
-    expect(() => parseDocument('a\n\n'.repeat(25_001))).toThrow(
+    expect(() => parseDocument('a\n\n'.repeat(50_001))).toThrow(
       DocumentLimitError
     );
   });

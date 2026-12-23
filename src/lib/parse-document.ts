@@ -1,32 +1,63 @@
-import { marked, Token, Tokens, TokensList } from 'marked';
+import { Marked, Token, Tokens, TokensList } from 'marked';
 import { runInNewContext } from 'vm';
 import { checkTextLength, DocumentLimitError } from './text-limit';
 
 export const IMAGE_PLACEHOLDER = '[IMAGE_PLACEHOLDER]';
 
 // Export time and memory grow with the number of paragraphs, lines of code,
-// table cells and formatted words, however short they are. A technical book of
-// 900 pages has about 45,000 parts.
-const MAX_PARTS = 50_000;
+// table cells and formatted words, however short they are. One part stands for
+// up to 6 kB of memory in DOCX export. Technical books have 35,000 to 75,000.
+const MAX_PARTS = 100_000;
 
-// Relative to a token, which needs about 7 kB of memory in DOCX export
+const PARTS: Record<string, number> = {
+  space: 0,
+  heading: 2,
+  hr: 2,
+  list_item: 2,
+  codespan: 2,
+  escape: 2,
+};
 const CODE_LINE_PARTS = 2;
-const IMAGE_PARTS = 4;
-const TABLE_PARTS = 10;
+const IMAGE_PARTS = 5;
+const ORDERED_LIST_PARTS = 4; // Each one gets its own numbering definition
+const TABLE_PARTS = 30; // The docx library searches all blocks for each one
+const TABLE_CELL_PARTS = 2;
 
 // Deeper nesting can overflow the stack
 const MAX_DEPTH = 100;
 
-// Some short texts take minutes to parse. The book above takes about 0.1 seconds.
+// Some short texts take minutes to parse
 const PARSE_TIMEOUT_MS = 1000;
 
+const TOO_LONG_MESSAGE = `The document is too long to export. It can have up to ${MAX_PARTS.toLocaleString('en-US')} parts, such as paragraphs, lines of code, table cells and formatted words. Please split it into several documents.`;
 const TOO_DEEP_MESSAGE =
   'The document has too many lists, quotes or formatting nested inside each other. Please use fewer levels.';
+const TOO_COMPLEX_MESSAGE =
+  'The document is too complex to export. Please simplify its formatting or split it into several documents.';
+
+// Short table rows are filled up to the width of the header, so a small text can
+// turn into millions of cells while it is parsed
+let parsedCells = 0;
+
+const parser = new Marked({
+  tokenizer: {
+    table(src) {
+      const [, delimiterRow = ''] = src.split('\n', 2);
+      if (/^[ \t|:-]*-[ \t|:-]*$/.test(delimiterRow)) {
+        const end = src.search(/\n[ \t]*\n/);
+        const rows = (end < 0 ? src : src.slice(0, end)).split('\n').length;
+        parsedCells += rows * delimiterRow.split('|').length;
+        if (parsedCells > MAX_PARTS) {
+          throw new DocumentLimitError(TOO_LONG_MESSAGE);
+        }
+      }
+      return false; // Continue with the default tokenizer
+    },
+  },
+});
 
 function countOwnParts(token: Token): number {
   switch (token.type) {
-    case 'space':
-      return 0;
     case 'code':
       return CODE_LINE_PARTS * token.text.split('\n').length;
     case 'image':
@@ -35,10 +66,14 @@ function countOwnParts(token: Token): number {
       return token.tokens
         ? 1
         : 1 + IMAGE_PARTS * (token.text.split(IMAGE_PLACEHOLDER).length - 1);
-    case 'table':
-      return TABLE_PARTS + token.header.length * (token.rows.length + 1);
+    case 'list':
+      return token.ordered ? ORDERED_LIST_PARTS : 1;
+    case 'table': {
+      const rowParts = 1 + TABLE_CELL_PARTS * token.header.length;
+      return TABLE_PARTS + rowParts * (token.rows.length + 1);
+    }
     default:
-      return 1;
+      return PARTS[token.type] ?? 1;
   }
 }
 
@@ -58,11 +93,7 @@ function checkParts(tokens: Token[]): void {
     if (depth > MAX_DEPTH) throw new DocumentLimitError(TOO_DEEP_MESSAGE);
     for (const token of siblings) {
       parts += countOwnParts(token);
-      if (parts > MAX_PARTS) {
-        throw new DocumentLimitError(
-          `The document is too long to export. It can have up to ${MAX_PARTS.toLocaleString('en-US')} parts, such as paragraphs, lines of code, table cells and formatted words. Please split it into several documents.`
-        );
-      }
+      if (parts > MAX_PARTS) throw new DocumentLimitError(TOO_LONG_MESSAGE);
       for (const children of getChildren(token)) visit(children, depth + 1);
     }
   };
@@ -71,11 +102,12 @@ function checkParts(tokens: Token[]): void {
 }
 
 // The time limit of a vm context also stops a single slow regular expression
-function lexWithTimeout(markdown: string): TokensList {
+function lexWithTimeLimit(markdown: string): TokensList {
+  parsedCells = 0;
   try {
     return runInNewContext(
       'lex()',
-      { lex: () => marked.lexer(markdown) },
+      { lex: () => parser.lexer(markdown) },
       { timeout: PARSE_TIMEOUT_MS }
     );
   } catch (error) {
@@ -83,9 +115,7 @@ function lexWithTimeout(markdown: string): TokensList {
       throw new DocumentLimitError(TOO_DEEP_MESSAGE);
     }
     if (Object(error).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
-      throw new DocumentLimitError(
-        'The document is too complex to export. Please simplify its formatting or split it into several documents.'
-      );
+      throw new DocumentLimitError(TOO_COMPLEX_MESSAGE);
     }
     throw error;
   }
@@ -94,7 +124,7 @@ function lexWithTimeout(markdown: string): TokensList {
 // Parse markdown, or throw a DocumentLimitError when it is too much to export
 export function parseDocument(markdown: string): TokensList {
   checkTextLength(markdown);
-  const tokens = lexWithTimeout(markdown);
+  const tokens = lexWithTimeLimit(markdown);
   checkParts(tokens);
   return tokens;
 }

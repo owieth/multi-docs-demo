@@ -563,7 +563,7 @@ describe('DOCX abort signal', () => {
 
 describe('convertToDocx', () => {
   it('rejects a document with too many parts', async () => {
-    const markdown = 'a\n\n'.repeat(25_001);
+    const markdown = 'a\n\n'.repeat(50_001);
 
     await expect(convertToDocx({ markdown, styles })).rejects.toThrow(
       DocumentLimitError
