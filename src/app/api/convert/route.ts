@@ -1,3 +1,8 @@
+import {
+  ConcurrencyLimiter,
+  parseLimit,
+  ServerBusyError,
+} from '@/lib/concurrency-limit';
 import { FONTS, HEX_COLOR } from '@/lib/constants';
 import {
   ConvertOptions,
@@ -25,6 +30,12 @@ interface RequestBody {
 }
 
 const rateLimiter = new RateLimiter({ capacity: 30, refillIntervalMs: 2000 });
+
+const BUSY_RETRY_SECONDS = 5;
+
+const pdfExports = new ConcurrencyLimiter(
+  parseLimit(process.env.MAX_CONCURRENT_PDF_EXPORTS, 2)
+);
 
 export async function POST(request: NextRequest) {
   const address = getClientAddress(request.headers);
@@ -98,7 +109,9 @@ export async function POST(request: NextRequest) {
 
     const buffer =
       format === 'pdf'
-        ? await convertToPdf(options)
+        ? await pdfExports.run(() =>
+            convertToPdf({ ...options, signal: request.signal })
+          )
         : await convertToDocx(options);
 
     const contentType =
@@ -118,6 +131,21 @@ export async function POST(request: NextRequest) {
         { error: 'Request must not be larger than 5 MB' },
         { status: 413 }
       );
+    }
+
+    if (error instanceof ServerBusyError) {
+      return NextResponse.json(
+        {
+          error:
+            'The server is busy with other PDF exports, please try again in a few seconds',
+        },
+        { status: 503, headers: { 'Retry-After': String(BUSY_RETRY_SECONDS) } }
+      );
+    }
+
+    // The client is gone, so nobody reads this response
+    if (request.signal.aborted) {
+      return new NextResponse(null, { status: 499 });
     }
 
     if (error instanceof ImageLimitError) {
