@@ -193,7 +193,7 @@ Open [http://localhost:3000](http://localhost:3000)
 | ---------------------------- | ------- | -------------------------------------------------------------------------------- |
 | `MAX_CONCURRENT_PDF_EXPORTS` | `2`     | PDF exports that may run at once per server instance; any others get a 503 error |
 
-One PDF export with a photo takes about 300 MB of memory, and the largest documents take about 1.1 GB. Raise the limit only if the server has enough memory for that many exports. The variable is read when the server starts.
+One PDF export with a photo takes about 300 MB of memory, and the largest documents take about 1.1 GB. Raise the limit only if the server has enough memory for that many exports. The variable is read when the server starts. It accepts whole numbers from 1 to 100; for anything else the server logs a warning and uses the default.
 
 ## Project Structure
 

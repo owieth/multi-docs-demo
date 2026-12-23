@@ -20,10 +20,18 @@ export class ConcurrencyLimiter {
   }
 }
 
+const MAX_LIMIT = 100;
+
+// Accepts plain decimal digits only, so that a typing mistake cannot switch the
+// limit off
 export function parseLimit(value: string | undefined, fallback: number) {
-  const limit = Number(value || fallback);
-  if (!Number.isInteger(limit) || limit < 1) {
-    console.warn(`Invalid limit "${value}", using ${fallback}`);
+  if (!value) return fallback;
+
+  const limit = /^\d+$/.test(value) ? Number(value) : 0;
+  if (limit < 1 || limit > MAX_LIMIT) {
+    console.warn(
+      `Invalid limit "${value}", using ${fallback} (allowed: 1 to ${MAX_LIMIT})`
+    );
     return fallback;
   }
   return limit;

@@ -50,17 +50,29 @@ describe('parseLimit', () => {
     expect(parseLimit(value, 2)).toBe(2);
   });
 
-  it('reads a number', () => {
-    expect(parseLimit('5', 2)).toBe(5);
+  it.each([
+    ['1', 1],
+    ['5', 5],
+    ['100', 100],
+  ])('reads %j', (value, limit) => {
+    expect(parseLimit(value, 2)).toBe(limit);
   });
 
-  it.each(['0', '-1', '1.5', 'many', 'Infinity'])(
-    'warns and uses the fallback for %j',
-    value => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      expect(parseLimit(value, 2)).toBe(2);
-      expect(warn).toHaveBeenCalledOnce();
-      warn.mockRestore();
-    }
-  );
+  it.each([
+    '0',
+    '-1',
+    '1.5',
+    '1e3',
+    '0x10',
+    ' 5',
+    '101',
+    '9'.repeat(20),
+    'many',
+    'Infinity',
+  ])('warns and uses the fallback for %j', value => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseLimit(value, 2)).toBe(2);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
 });
