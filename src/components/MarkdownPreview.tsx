@@ -1,6 +1,7 @@
 import { renderMarkdownPreview } from '@/lib/markdownPreview';
 import { StyleConfig, UploadedImage } from '@/types';
 import { CSSProperties, useDeferredValue, useMemo } from 'react';
+import { GoogleFont } from './GoogleFont';
 import css from './MarkdownPreview.module.css';
 
 interface MarkdownPreviewProps {
@@ -30,10 +31,7 @@ export function MarkdownPreview({
 
   return (
     <>
-      <link
-        rel="stylesheet"
-        href={`https://fonts.googleapis.com/css2?family=${encodeURIComponent(styles.fontFamily)}:wght@400;500;600;700&display=swap`}
-      />
+      <GoogleFont family={styles.fontFamily} />
       <div
         className={css.preview}
         style={
