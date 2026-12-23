@@ -323,7 +323,7 @@ Keyboard: `Ctrl+Enter` exports a PDF and `Ctrl+Shift+Enter` a DOCX (`⌘` instea
 
 PDF and DOCX exports have the same limits. A document over them is rejected with a message, and the text stays in the editor.
 
-- **2 million characters**, without embedded images. The editor checks this before it sends the document.
+- **2 million characters**, without embedded images. The editor checks this before it sends the document. In scripts that need three bytes per character, such as Chinese or Hindi, the limit of 5 MB per request comes first, at about 1.7 million characters.
 - **100,000 parts.** Short lines cost as much as long ones, so the number of characters alone does not show how large an export gets. Each paragraph, link, bold or italic phrase and stretch of text between them counts as one part, so a plain paragraph is two: the paragraph and its text. A line of code, heading, list item, table cell, piece of inline code, escaped character or horizontal rule counts as 2, an ordered list as 4, an image as 5 and a table as 30.
 - **100 levels** of nested lists, quotes and formatting. A nested list takes two levels.
 - **Two seconds of processor time** to parse the markdown. Large books take about 0.25 seconds; only text with thousands of unclosed or nested formatting marks in one paragraph, or similar, takes longer. Time spent waiting for a busy processor does not count, up to 20 seconds.
