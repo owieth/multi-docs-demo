@@ -489,6 +489,7 @@ const MAX_IMAGE_SECONDS = 10;
 // counts as at least MIN_IMAGE_COST pixels
 const MAX_DOCUMENT_PIXELS = 100_000_000;
 const MIN_IMAGE_COST = 1_000_000;
+const MAX_DOCUMENT_IMAGES = MAX_DOCUMENT_PIXELS / MIN_IMAGE_COST;
 const DOCUMENT_LIMIT_MESSAGE = `Images in one document must not have more than ${MAX_DOCUMENT_PIXELS / 1_000_000} megapixels in total, and each one counts as at least ${MIN_IMAGE_COST / 1_000_000}`;
 
 // PNG files that DOCX export creates can be far larger than their source. The docx
@@ -499,12 +500,12 @@ const MAX_CONVERTED_BYTES = 50_000_000;
 // Even parsing an SVG can take seconds, so sharp must never see one
 sharp.block({ operation: ['VipsForeignLoadSvg'] });
 
-const IMAGE_SIGNATURES = {
-  jpeg: /^\xff\xd8\xff/,
-  png: /^\x89PNG\r\n\x1a\n/,
-  gif: /^GIF8[79]a/,
-  webp: /^RIFF[^]{4}WEBP/,
-};
+const IMAGE_SIGNATURES = [
+  /^\xff\xd8\xff/, // JPEG
+  /^\x89PNG\r\n\x1a\n/,
+  /^GIF8[79]a/,
+  /^RIFF[^]{4}WEBP/,
+];
 
 interface EmbeddedImage {
   data: Buffer;
@@ -530,6 +531,11 @@ export class ExportTimeoutError extends Error {
   }
 }
 
+function hasImageSignature(source: Buffer): boolean {
+  const header = source.toString('latin1', 0, 12);
+  return IMAGE_SIGNATURES.some(signature => signature.test(header));
+}
+
 // Check the type and size of an image without decoding it
 async function openImage(
   source: Buffer,
@@ -541,10 +547,7 @@ async function openImage(
   }
   budget.pixels -= MIN_IMAGE_COST;
 
-  const header = source.toString('latin1', 0, 12);
-  if (
-    !Object.values(IMAGE_SIGNATURES).some(signature => signature.test(header))
-  ) {
+  if (!hasImageSignature(source)) {
     throw new Error('Not a PNG, JPEG, GIF or WebP image');
   }
 
@@ -678,9 +681,16 @@ async function toLimitedPng(image: Sharp, maxBytes: number): Promise<Buffer> {
     .toBuffer();
 }
 
-function isWebp(base64: string): boolean {
-  const header = Buffer.from(base64.slice(0, 16), 'base64').toString('latin1');
-  return IMAGE_SIGNATURES.webp.test(header);
+// True for images that loadImage turns into a new PNG file
+async function becomesPng(base64: string): Promise<boolean> {
+  const source = Buffer.from(base64, 'base64');
+  if (!hasImageSignature(source)) return false;
+  try {
+    const { format, orientation = 1 } = await sharp(source).metadata();
+    return format === 'webp' || (format === 'png' && orientation !== 1);
+  } catch {
+    return false; // Reported when the image is loaded
+  }
 }
 
 function checkDocxProgress(deadline: number, signal: AbortSignal | undefined) {
@@ -713,8 +723,14 @@ async function loadImages(
 
   const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
-  const webpCount = [...sources.values()].filter(isWebp).length;
-  const maxPngBytes = MAX_CONVERTED_BYTES / Math.max(1, webpCount);
+  // Documents with more images than this are rejected below
+  const candidates = [...sources.values()].slice(0, MAX_DOCUMENT_IMAGES);
+  let pngCount = 0;
+  for (const base64 of candidates) {
+    checkDocxProgress(deadline, signal);
+    if (await becomesPng(base64)) pngCount++;
+  }
+  const maxPngBytes = MAX_CONVERTED_BYTES / Math.max(1, pngCount);
   for (const [key, base64] of sources) {
     checkDocxProgress(deadline, signal);
     try {

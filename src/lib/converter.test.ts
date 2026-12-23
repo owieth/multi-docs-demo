@@ -377,6 +377,24 @@ describe('DOCX images', () => {
       expect(pixels[0]).toBeLessThan(pixels[1]);
     });
 
+    it('counts rotated PNG files too', async () => {
+      const rotated = await Promise.all(
+        Array.from({ length: 49 }, async (_, i) =>
+          markdownImage(
+            await solidImage(i + 1, 1)
+              .withMetadata({ orientation: 6 })
+              .png()
+              .toBuffer()
+          )
+        )
+      );
+      const source = await noise(3).webp({ lossless: true }).toBuffer();
+
+      const { data } = await embedLargest(source, rotated);
+
+      expect(data.length).toBeLessThan(1_010_000);
+    });
+
     it('never changes images that need no conversion', async () => {
       const source = await noise(3).png().toBuffer();
 
