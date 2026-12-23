@@ -324,11 +324,11 @@ Keyboard: `Ctrl+Enter` exports a PDF and `Ctrl+Shift+Enter` a DOCX (`⌘` instea
 PDF and DOCX exports have the same limits. A document over them is rejected with a message, and the text stays in the editor.
 
 - **2 million characters**, without embedded images. The editor checks this before it sends the document.
-- **50,000 parts.** Short lines cost as much as long ones, so the number of characters alone does not show how large an export gets. Each heading, paragraph, list, list item, table cell, link, formatted word and stretch of text between them counts as one part. A plain paragraph is two: the paragraph and its text. A line of code counts as 2, each use of an image as 4 more, and each table as 10 plus its cells.
+- **100,000 parts.** Short lines cost as much as long ones, so the number of characters alone does not show how large an export gets. Each paragraph, link, bold or italic phrase and stretch of text between them counts as one part, so a plain paragraph is two: the paragraph and its text. A line of code, heading, list item, table cell, piece of inline code, escaped character or horizontal rule counts as 2, an ordered list as 4, an image as 5 and a table as 30.
 - **100 levels** of nested lists, quotes and formatting. A nested list takes two levels.
-- **One second** to parse the markdown. Usual documents take a small fraction of that; only text with thousands of unclosed or nested formatting marks in one paragraph, or similar, takes longer.
+- **Two seconds of processor time** to parse the markdown. Large books take about 0.25 seconds; only text with thousands of unclosed or nested formatting marks in one paragraph, or similar, takes longer. Time spent waiting for a busy processor does not count, up to 20 seconds.
 
-For comparison, a technical book of about 900 pages with 5,000 lines of code has 1.7 million characters and 44,000 parts. Long PDF exports can reach the time limit of 30 seconds first.
+For comparison, the Rust book has 1.2 million characters and 45,000 parts, and the Rust reference 1.2 million and 79,000. Long PDF exports can reach the time limit of 30 seconds first, and then also fail with a message.
 
 ## Limitations
 
