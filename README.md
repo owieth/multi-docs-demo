@@ -143,6 +143,10 @@ sequenceDiagram
 
 ## Prerequisites
 
+### Node.js
+
+Node.js 22.19 or later, or 23.9 or later. Older versions cannot export documents. The Docker image and the CI checks use Node.js 24.
+
 ### System Dependencies
 
 **macOS:**
