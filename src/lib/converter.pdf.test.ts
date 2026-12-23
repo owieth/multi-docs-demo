@@ -364,12 +364,74 @@ describe('PDF images', () => {
     expect(engineRuns).toHaveLength(0);
   });
 
-  it('limits the pixels of all images in a document', async () => {
-    const uris = await Promise.all(
-      [1, 2, 3, 4, 5].map(async i => dataUri(await pngWithSize(5000, 5000 - i)))
+  it('rejects images with an extremely long side', async () => {
+    const image = await pngWithSize(1, 65_536);
+
+    await expect(exportImages(dataUri(image))).rejects.toThrow(
+      new ImageLimitError(
+        'Images must not be wider or higher than 65535 pixels'
+      )
+    );
+    expect(engineRuns).toHaveLength(0);
+  });
+
+  it.each([
+    { elapsed: 5_000, seconds: 10 },
+    { elapsed: 27_000, seconds: 3 },
+    { elapsed: 29_999, seconds: 1 },
+  ])(
+    'gives an image $seconds seconds after $elapsed ms',
+    async ({ elapsed, seconds }) => {
+      const gif = await solidImage(30, 20).gif().toBuffer();
+      const timeout = vi.spyOn(sharp.prototype, 'timeout');
+      vi.spyOn(Date, 'now').mockReturnValue(elapsed).mockReturnValueOnce(0); // Start of the export
+
+      await exportImages(dataUri(gif));
+
+      expect(timeout).toHaveBeenCalledExactlyOnceWith({ seconds });
+    }
+  );
+
+  it('checks no more images when the time is up', async () => {
+    const png = await solidImage(1, 1).png().toBuffer();
+    vi.spyOn(Date, 'now').mockReturnValue(30_000).mockReturnValueOnce(0);
+
+    await expect(exportImages(dataUri(png))).rejects.toThrow('timed out');
+    expect(engineRuns).toHaveLength(0);
+  });
+
+  it('does not scale a JPEG with too many scans', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const jpeg = await solidImage(1, 1).jpeg().toBuffer();
+    const size = jpeg.indexOf(Buffer.from([0xff, 0xc0])) + 5;
+    jpeg.writeUInt16BE(6000, size);
+    jpeg.writeUInt16BE(8000, size + 2);
+    const scans = Buffer.alloc(200, Buffer.from([0xff, 0xda]));
+
+    const { html } = await exportImages(
+      dataUri(Buffer.concat([jpeg, scans]), 'image/jpeg')
     );
 
-    await expect(exportImages(...uris)).rejects.toThrow(ImageLimitError);
+    expect(html).toBe('[Image could not be embedded]');
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      new Error('JPEG has too many scans')
+    );
+  });
+
+  it('limits the pixels of all images in a document', async () => {
+    const images = await Promise.all([
+      pngWithSize(5000, 5000),
+      pngWithSize(5000, 4999),
+      pngWithSize(5000, 4998),
+      pngWithSize(8000, 6250),
+    ]);
+
+    await expect(
+      exportImages(...images.map(image => dataUri(image)))
+    ).rejects.toThrow(ImageLimitError);
     expect(engineRuns).toHaveLength(0);
   });
 
