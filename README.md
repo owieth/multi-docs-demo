@@ -195,7 +195,7 @@ Open [http://localhost:3000](http://localhost:3000)
 | `MAX_CONCURRENT_PDF_EXPORTS`  | `2`     | PDF exports that may run at once per server instance; any others get a 503 error |
 | `MAX_CONCURRENT_DOCX_EXPORTS` | `2`     | The same for DOCX exports, which are counted separately                          |
 
-One PDF export with a photo takes about 300 MB of memory, and the largest documents take about 1.1 GB. A DOCX export with a photo takes about 100 MB, and the largest images take about 900 MB, or 1.4 GB for two such exports at once. Raise a limit only if the server has enough memory for that many exports. The variables are read when the server starts. Each accepts whole numbers from 1 to 100; for anything else the server logs a warning and uses the default.
+One PDF export with a photo takes about 300 MB of memory, and the largest documents take about 1.1 GB. A DOCX export with a photo takes about 100 MB. With the largest images and texts, memory grows over several exports in a row, up to 2.3 GB for one export at a time and 3.4 GB for two at once. Plan 4 GB for two DOCX exports at once, plus the memory for PDF exports. Raise a limit only if the server has enough memory for that many exports. The variables are read when the server starts. Each accepts whole numbers from 1 to 100; for anything else the server logs a warning and uses the default.
 
 ## Project Structure
 
@@ -385,7 +385,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 - PDF and DOCX embed PNG, JPEG, GIF and WebP, but no other formats such as SVG
 - An export fails with a message when an image has more than 51 megapixels or a side longer than 65,535 pixels, or when all images together have more than 100 megapixels, where every image counts as at least one
 - Images over 25 megapixels are scaled down to 12 in PDF. DOCX does not embed them
-- DOCX export converts WebP images and rotated PNG files to new PNG files. Together these may take 50 MB, shared equally between them. An image over its share is embedded with fewer pixels, at the same size on the page. Screenshots usually stay far below it. Other PNG, JPEG and GIF images do not count, and unrotated ones are embedded unchanged
+- DOCX export converts WebP images and rotated PNG files to new PNG files. Together these may take 50 MB. Only when they are over it, the largest ones are embedded with fewer pixels, at the same size on the page. Small images keep all their pixels and leave the space they do not need to the large ones. Screenshots usually stay far below the limit. Other PNG, JPEG and GIF images do not count, and unrotated ones are embedded unchanged
 - Progressive JPEGs with more than 100 scans are not embedded in DOCX, and in PDF only up to 25 megapixels. Usual files have about ten
 
 ## Future Improvements
