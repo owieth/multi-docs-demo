@@ -209,6 +209,7 @@ multi-docs-demo/
 │   │   ├── ColorField.tsx        # Color picker and hex input
 │   │   ├── ImageUpload.tsx       # Image input and preview
 │   │   ├── StylePreview.tsx      # Live style preview
+│   │   ├── GoogleFont.tsx        # Loads the selected font for the previews
 │   │   └── icons/                # SVG icons
 │   ├── lib/
 │   │   ├── converter.ts          # PDF/DOCX conversion logic

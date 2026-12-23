@@ -1,4 +1,5 @@
 import { StyleConfig } from '@/types';
+import { GoogleFont } from './GoogleFont';
 
 interface StylePreviewProps {
   styles: StyleConfig;
@@ -7,6 +8,7 @@ interface StylePreviewProps {
 export function StylePreview({ styles }: StylePreviewProps) {
   return (
     <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <GoogleFont family={styles.fontFamily} />
       <label className="mb-3 block text-sm font-medium text-zinc-700">
         Style Preview
       </label>
