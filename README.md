@@ -108,9 +108,10 @@ sequenceDiagram
    - Primary color for H1 headings
    - Secondary color for H2/H3 headings
    - Code blocks, blockquotes, tables styling
-3. **Process Markdown** - Image placeholders are replaced with base64 data URIs, and a pandoc filter keeps only self-contained content
-4. **Convert with Pandoc** - Uses wkhtmltopdf as the PDF engine with options:
-   - `--disable-local-file-access`, `--disable-javascript` and a closed `--proxy`, so the engine renders only what is in the document
+3. **Convert with Pandoc** - Pandoc turns the markdown into HTML, and a filter keeps only self-contained content and lists the images
+4. **Check Images** - The size of each image is read from its header. Images over 25 megapixels are scaled down, and images over 51 megapixels are rejected
+5. **Render with wkhtmltopdf** - Uses these options:
+   - `--disable-local-file-access`, `--disable-javascript` and a closed `--proxy`, so the engine renders only what is in the document; `--allow` opens the directory with the checked images
    - Custom margins (25mm all sides)
 
 ### DOCX Generation
@@ -249,7 +250,7 @@ Converts markdown to PDF or DOCX format.
 **Response:**
 
 - `200 OK` - Binary file (PDF or DOCX)
-- `400 Bad Request` - Missing required fields
+- `400 Bad Request` - Missing or invalid fields, or images over the PDF limits (see [Images not appearing](#images-not-appearing))
 - `413 Payload Too Large` - Request body over 5 MB (an image of about 3.7 MB)
 - `429 Too Many Requests` - More than 30 requests per minute from one address (see `Retry-After`)
 - `500 Internal Server Error` - Conversion failed or took longer than 30 seconds
@@ -367,8 +368,9 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 - Verify the image is properly base64-encoded
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
-- In DOCX, `[Image could not be embedded]` marks an image that is corrupt or not allowed; the server log has the reason
+- `[Image could not be embedded]` marks an image that is corrupt or not allowed; the server log has the reason
 - The upload accepts PNG, JPEG and GIF images of up to 3.5 MB
+- PDF embeds PNG, JPEG, GIF and WebP, but no other formats such as SVG. Images over 25 megapixels are scaled down to 12. An export fails with a message when an image has more than 51 megapixels, or all images together more than 100, where every image counts as at least one
 - DOCX embeds PNG, JPEG, GIF and WebP; it does not embed other formats, images over 25 megapixels, or more than 100 megapixels per document, where every image counts as at least one
 
 ## Future Improvements
