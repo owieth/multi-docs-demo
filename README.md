@@ -117,7 +117,8 @@ sequenceDiagram
 ### DOCX Generation
 
 1. **Parse Markdown** - Uses `marked.js` to tokenize markdown into AST
-2. **Build Document Programmatically** - Uses `docx` library to create:
+2. **Check Images** - The size of each image is read from its header, with the same limits as in PDF
+3. **Build Document Programmatically** - Uses `docx` library to create:
    - Paragraphs with font family and size
    - Headings with custom colors (primary/secondary)
    - Bulleted, numbered and task lists, including nested levels
@@ -125,7 +126,7 @@ sequenceDiagram
    - Code blocks with monospace font and shading
    - Blockquotes with italic styling
    - Images at their own proportions, scaled down to fit the page; other formats such as WebP are converted to PNG
-3. **Pack to Buffer** - Uses `Packer.toBuffer()` to generate the DOCX binary
+4. **Pack to Buffer** - Uses `Packer.toBuffer()` to generate the DOCX binary
 
 ## Tech Stack
 
@@ -259,7 +260,7 @@ Converts markdown to PDF or DOCX format.
 **Response:**
 
 - `200 OK` - Binary file (PDF or DOCX)
-- `400 Bad Request` - Missing or invalid fields, or images over the PDF limits (see [Images not appearing](#images-not-appearing))
+- `400 Bad Request` - Missing or invalid fields, or images over the limits (see [Images not appearing](#images-not-appearing))
 - `413 Payload Too Large` - Request body over 5 MB (an image of about 3.7 MB)
 - `429 Too Many Requests` - More than 30 requests per minute from one address (see `Retry-After`)
 - `500 Internal Server Error` - Conversion failed or took longer than 30 seconds
@@ -380,8 +381,10 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 - Check the `[IMAGE_PLACEHOLDER]` text is exactly as shown (case-insensitive)
 - `[Image could not be embedded]` marks an image that cannot be read or is not allowed; the server log has the reason. In PDF, a damaged image of up to 25 megapixels can leave an empty space instead, because only its header is checked
 - The upload accepts PNG, JPEG and GIF images of up to 3.5 MB
-- PDF embeds PNG, JPEG, GIF and WebP, but no other formats such as SVG. Images over 25 megapixels are scaled down to 12. An export fails with a message when an image has more than 51 megapixels or a side longer than 65,535 pixels, or when all images together have more than 100 megapixels, where every image counts as at least one
-- DOCX embeds PNG, JPEG, GIF and WebP; it does not embed other formats, images over 25 megapixels, or more than 100 megapixels per document, where every image counts as at least one
+- PDF and DOCX embed PNG, JPEG, GIF and WebP, but no other formats such as SVG
+- An export fails with a message when an image has more than 51 megapixels or a side longer than 65,535 pixels, or when all images together have more than 100 megapixels, where every image counts as at least one
+- Images over 25 megapixels are scaled down to 12 in PDF. DOCX does not embed them
+- Progressive JPEGs with more than 100 scans are not embedded in DOCX, and in PDF only up to 25 megapixels. Usual files have about ten
 
 ## Future Improvements
 
