@@ -1,5 +1,5 @@
 import { FONTS } from '@/lib/constants';
-import { convertToDocx, convertToPdf } from '@/lib/converter';
+import { convertToDocx, convertToPdf, ImageLimitError } from '@/lib/converter';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
@@ -7,6 +7,7 @@ import { POST } from './route';
 vi.mock('@/lib/converter', () => ({
   convertToDocx: vi.fn(),
   convertToPdf: vi.fn(),
+  ImageLimitError: class extends Error {},
 }));
 
 const validBody = {
@@ -155,6 +156,17 @@ describe('POST /api/convert', () => {
     expect(convertToDocx).toHaveBeenCalledWith(
       expect.objectContaining({ image })
     );
+  });
+
+  it('explains when an image is over the limit', async () => {
+    vi.mocked(convertToPdf).mockRejectedValue(
+      new ImageLimitError('Image too large')
+    );
+
+    const response = await post({ ...validBody, format: 'pdf' });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Image too large' });
   });
 
   it('returns 500 when the conversion fails', async () => {
