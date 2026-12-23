@@ -116,7 +116,7 @@ sequenceDiagram
 
 ### DOCX Generation
 
-1. **Parse Markdown** - Uses `marked.js` to tokenize markdown into AST
+1. **Parse Markdown** - Uses `marked.js` to tokenize markdown into AST, and rejects documents over the [length limits](#document-length)
 2. **Check Images** - The size of each image is read from its header, with the same limits as in PDF
 3. **Build Document Programmatically** - Uses `docx` library to create:
    - Paragraphs with font family and size
@@ -225,7 +225,9 @@ multi-docs-demo/
 │   ├── lib/
 │   │   ├── converter.ts          # PDF/DOCX conversion logic
 │   │   ├── exportError.ts        # Message for failed exports
-│   │   └── markdownPreview.ts    # Markdown to sanitised HTML
+│   │   ├── markdownPreview.ts    # Markdown to sanitised HTML
+│   │   ├── parse-document.ts     # Parses markdown within the limits
+│   │   └── text-limit.ts         # Text length limit, also used in the browser
 │   └── types/
 │       └── index.ts              # Shared types
 ├── templates/
@@ -261,7 +263,7 @@ Converts markdown to PDF or DOCX format.
 **Response:**
 
 - `200 OK` - Binary file (PDF or DOCX)
-- `400 Bad Request` - Missing or invalid fields, or images over the limits (see [Images not appearing](#images-not-appearing))
+- `400 Bad Request` - Missing or invalid fields, a document over the limits (see [Document length](#document-length)), or images over the limits (see [Images not appearing](#images-not-appearing))
 - `413 Payload Too Large` - Request body over 5 MB (an image of about 3.7 MB)
 - `429 Too Many Requests` - More than 30 requests per minute from one address (see `Retry-After`)
 - `500 Internal Server Error` - Conversion failed or took longer than 30 seconds
@@ -316,6 +318,17 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 6. The file downloads automatically
 
 Keyboard: `Ctrl+Enter` exports a PDF and `Ctrl+Shift+Enter` a DOCX (`⌘` instead of `Ctrl` on macOS).
+
+## Document Length
+
+PDF and DOCX exports have the same limits. A document over them is rejected with a message, and the text stays in the editor.
+
+- **2 million characters**, without embedded images. The editor checks this before it sends the document.
+- **50,000 parts.** Short lines cost as much as long ones, so the number of characters alone does not show how large an export gets. Each heading, paragraph, list, list item, table cell, link, formatted word and stretch of text between them counts as one part. A plain paragraph is two: the paragraph and its text. A line of code counts as 2, each use of an image as 4 more, and each table as 10 plus its cells.
+- **100 levels** of nested lists, quotes and formatting. A nested list takes two levels.
+- **One second** to parse the markdown. Usual documents take a small fraction of that; only text with thousands of unclosed or nested formatting marks in one paragraph, or similar, takes longer.
+
+For comparison, a technical book of about 900 pages with 5,000 lines of code has 1.7 million characters and 44,000 parts. Long PDF exports can reach the time limit of 30 seconds first.
 
 ## Limitations
 
