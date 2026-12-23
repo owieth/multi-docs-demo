@@ -6,6 +6,7 @@ import { POST } from './route';
 vi.mock('@/lib/converter', () => ({
   convertToDocx: vi.fn(async () => Buffer.from('converted')),
   convertToPdf: vi.fn(),
+  ExportTimeoutError: class extends Error {},
   ImageLimitError: class extends Error {},
 }));
 

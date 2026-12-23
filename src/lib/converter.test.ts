@@ -3,9 +3,10 @@ import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp from 'sharp';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   convertToDocx,
+  ExportTimeoutError,
   hexToDocxColor,
   parseInlineTokens,
   type ConvertOptions,
@@ -343,6 +344,37 @@ describe('DOCX images', () => {
       logError.mockRestore();
     }
   );
+});
+
+describe('DOCX time limit', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(['text', `![x](data:image/png;base64,${PNG_BASE64})`])(
+    'stops the export of %j when the time is up',
+    async markdown => {
+      const metadata = vi.spyOn(sharp.prototype, 'metadata');
+      vi.spyOn(Date, 'now').mockReturnValue(30_000).mockReturnValueOnce(0);
+
+      await expect(renderDocx(markdown)).rejects.toThrow(ExportTimeoutError);
+      expect(metadata).not.toHaveBeenCalled();
+    }
+  );
+
+  it('stops when the last image used up the time', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(sharp.prototype, 'stats').mockImplementation(async () => {
+      now = 30_000;
+      throw new Error('timeout');
+    });
+
+    await expect(
+      renderDocx(`![x](data:image/png;base64,${PNG_BASE64})`)
+    ).rejects.toThrow('took longer than 30 seconds');
+  });
 });
 
 describe('convertToDocx', () => {

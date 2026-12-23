@@ -8,6 +8,7 @@ import {
   ConvertOptions,
   convertToDocx,
   convertToPdf,
+  ExportTimeoutError,
   ImageLimitError,
 } from '@/lib/converter';
 import { isSupportedImage } from '@/lib/image';
@@ -153,6 +154,14 @@ export async function POST(request: NextRequest) {
     }
 
     console.error('Conversion error:', error);
-    return NextResponse.json({ error: 'Conversion failed' }, { status: 500 });
+    return NextResponse.json(
+      {
+        error:
+          error instanceof ExportTimeoutError
+            ? error.message
+            : 'Conversion failed',
+      },
+      { status: 500 }
+    );
   }
 }

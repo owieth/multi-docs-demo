@@ -1,5 +1,10 @@
 import { FONTS } from '@/lib/constants';
-import { convertToDocx, convertToPdf, ImageLimitError } from '@/lib/converter';
+import {
+  convertToDocx,
+  convertToPdf,
+  ExportTimeoutError,
+  ImageLimitError,
+} from '@/lib/converter';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
@@ -7,6 +12,7 @@ import { POST } from './route';
 vi.mock('@/lib/converter', () => ({
   convertToDocx: vi.fn(),
   convertToPdf: vi.fn(),
+  ExportTimeoutError: class extends Error {},
   ImageLimitError: class extends Error {},
 }));
 
@@ -158,15 +164,36 @@ describe('POST /api/convert', () => {
     );
   });
 
-  it('explains when an image is over the limit', async () => {
-    vi.mocked(convertToPdf).mockRejectedValue(
-      new ImageLimitError('Image too large')
-    );
+  it.each([
+    { format: 'pdf', convert: convertToPdf },
+    { format: 'docx', convert: convertToDocx },
+  ])(
+    'explains when an image is over the $format limit',
+    async ({ format, convert }) => {
+      vi.mocked(convert).mockRejectedValue(
+        new ImageLimitError('Image too large')
+      );
 
-    const response = await post({ ...validBody, format: 'pdf' });
+      const response = await post({ ...validBody, format });
 
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'Image too large' });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Image too large' });
+    }
+  );
+
+  it('explains when an export takes too long', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const timeout = new ExportTimeoutError();
+    timeout.message = 'Took too long';
+    vi.mocked(convertToDocx).mockRejectedValue(timeout);
+
+    const response = await post(validBody);
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'Took too long' });
+    consoleError.mockRestore();
   });
 
   it('returns 500 when the conversion fails', async () => {

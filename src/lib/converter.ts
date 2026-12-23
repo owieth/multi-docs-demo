@@ -48,7 +48,7 @@ const PDF_ENGINE_OPTIONS = [
   '25',
 ];
 
-const PDF_TIMEOUT_MS = 30_000;
+const EXPORT_TIMEOUT_MS = 30_000;
 
 // Stands for the uploaded image until the images are checked, so that using the
 // placeholder many times does not copy the image data
@@ -408,7 +408,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
     await writeFile(join(workDir, IMAGE_LIST_FILE), '');
     await mkdir(imageDir);
 
-    const deadline = Date.now() + PDF_TIMEOUT_MS;
+    const deadline = Date.now() + EXPORT_TIMEOUT_MS;
     const run = (file: string, args: string[]) =>
       runProcess(
         file,
@@ -515,6 +515,14 @@ const EMBEDDABLE_TYPES: Partial<Record<string, EmbeddedImage['type']>> = {
 
 // An image, or all images of a document together, have too many pixels
 export class ImageLimitError extends Error {}
+
+export class ExportTimeoutError extends Error {
+  constructor() {
+    super(
+      `The export took longer than ${EXPORT_TIMEOUT_MS / 1000} seconds, please try again with less content or fewer images`
+    );
+  }
+}
 
 // Check the type and size of an image without decoding it
 async function openImage(
@@ -634,10 +642,15 @@ async function loadImage(
     : { data: await upright.png().toBuffer(), type: 'png', ...size };
 }
 
+function checkDocxDeadline(deadline: number) {
+  if (Date.now() >= deadline) throw new ExportTimeoutError();
+}
+
 // Load images, keyed by placeholder or data URI, with null for failures
 async function loadImages(
   tokens: TokensList,
-  uploadedImage: ConvertOptions['image']
+  uploadedImage: ConvertOptions['image'],
+  deadline: number
 ): Promise<ImageMap> {
   const sources = new Map<string, string>();
 
@@ -652,6 +665,7 @@ async function loadImages(
   const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
   for (const [key, base64] of sources) {
+    checkDocxDeadline(deadline);
     if (budget.pixels < MIN_IMAGE_COST) {
       console.error('Too many images for one DOCX, skipping the rest');
       break;
@@ -1009,6 +1023,7 @@ function renderBlocks(
 
 export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
   const { markdown, styles, image } = options;
+  const deadline = Date.now() + EXPORT_TIMEOUT_MS;
 
   const processedMarkdown = processImagePlaceholders(
     markdown,
@@ -1017,7 +1032,8 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
 
   // Parse markdown to tokens
   const tokens = marked.lexer(processedMarkdown);
-  const images = await loadImages(tokens, image);
+  const images = await loadImages(tokens, image, deadline);
+  checkDocxDeadline(deadline);
 
   const numbering: BlockContext['numbering'] = [];
   const children = renderBlocks(tokens, {
@@ -1030,6 +1046,7 @@ export async function convertToDocx(options: ConvertOptions): Promise<Buffer> {
     paragraphSpacing: { after: 120, line: 360 }, // 6pt after, 1.5 line height (240 * 1.5)
   });
 
+  checkDocxDeadline(deadline);
   const doc = new Document({
     numbering: { config: numbering },
     sections: [
