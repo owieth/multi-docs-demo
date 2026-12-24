@@ -196,7 +196,7 @@ export function MarkdownEditor({
         </div>
       </header>
       <div
-        className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[var(--split)_1fr] lg:grid-rows-1"
+        className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_1fr] lg:grid-cols-[var(--split)_1fr] lg:grid-rows-1"
         style={{ '--split': split + '%' } as React.CSSProperties}
       >
         <Tabs.Root
@@ -205,7 +205,7 @@ export function MarkdownEditor({
         >
           <Tabs.List
             aria-label="Document tools"
-            className="flex gap-5 border-b border-zinc-700 lg:gap-6"
+            className="flex flex-wrap gap-x-5 border-b border-zinc-700 lg:gap-6"
           >
             {['Markdown', 'Style', 'Image'].map(name => (
               <Tabs.Tab

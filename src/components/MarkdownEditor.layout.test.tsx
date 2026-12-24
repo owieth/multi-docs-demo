@@ -61,6 +61,28 @@ describe('MarkdownEditor layout', () => {
       ).toBeTruthy();
     }
   });
+  it('reserves the second row for preview content as it loads', async () => {
+    const textarea = container.querySelector('textarea')!;
+    const preview = container.querySelector('section[aria-label=Preview]')!;
+    const row = preview.parentElement!;
+    const grid = row.parentElement!;
+    // jsdom has no layout engine. Check the row sizing and which content
+    // actually occupies each track, both before and after the lazy import.
+    function checkRows() {
+      expect(grid.classList).toContain('grid-rows-[auto_1fr]');
+      expect(grid.children).toHaveLength(2);
+      expect(grid.firstElementChild?.contains(textarea)).toBe(true);
+      expect(grid.lastElementChild).toBe(row);
+      expect(row.contains(container.querySelector('h2'))).toBe(true);
+    }
+    checkRows();
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(preview.querySelector('h1')?.textContent).toBe('Title');
+    });
+    checkRows();
+  });
+
   it('fills available height and keeps zoom local to the preview', async () => {
     const preview = container.querySelector('section[aria-label=Preview]')!;
     expect(preview.classList).toContain('flex-1');
