@@ -603,6 +603,36 @@ describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
     expect(render('a ![alt](image.png)')).not.toContain('<img');
   });
 
+  describe('long words in tables', () => {
+    const address = `https://example.com/${'docs/'.repeat(20)}`;
+
+    it('lets long addresses break after separators', () => {
+      const html = render(
+        `| Name | Address |\n|---|---|\n| ordinary words | <${address}?a=1&b=2> |`
+      );
+
+      expect(html).toContain('/<wbr>docs/<wbr>docs/<wbr>');
+      expect(html).toContain('a=<wbr>1&amp;<wbr>b=<wbr>2</a>');
+      expect(html).toContain(`href="${address}?a=1&amp;b=2"`);
+      expect(html).toContain('<td>ordinary words</td>');
+    });
+
+    it('lets long words without separators break after 40 characters', () => {
+      const html = render(`| a |\n|---|\n| ${'ä'.repeat(100)} |`);
+
+      const part = 'ä'.repeat(40);
+      expect(html).toContain(`>${part}<wbr>${part}<wbr>${'ä'.repeat(20)}<`);
+    });
+
+    it.each([
+      `| a | b |\n|---|---|\n| https://example.com/docs/getting-started/setup | ${'word '.repeat(30)} |`,
+      `| a |\n|---|\n| Donaudampfschifffahrt | \n\n${address}`,
+      `|${' Donaudampfschifffahrt |'.repeat(8)}\n|${'---|'.repeat(8)}`,
+    ])('adds no breaks to %j', markdown => {
+      expect(render(markdown)).not.toContain('<wbr>');
+    });
+  });
+
   it('keeps web, mail and anchor links only', () => {
     const html = render(
       '[a](https://example.com) [b](mailto:a@example.com) [c](#d) [e](f.html)'
