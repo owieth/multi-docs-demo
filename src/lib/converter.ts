@@ -195,6 +195,7 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
       font-size: 11pt;
       line-height: 1.6;
       color: #1a1a1a;
+      word-wrap: break-word; /* A long word would shrink the whole document */
       margin: 0;
       padding: 0;
     }

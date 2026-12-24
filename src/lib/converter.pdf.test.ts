@@ -231,6 +231,13 @@ describe('convertToPdf', () => {
     );
   });
 
+  it('wraps long words', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [, body] = runs[0].template.match(/\bbody \{([^}]*)\}/)!;
+    expect(body).toContain('word-wrap: break-word;');
+  });
+
   it('stops waiting for fonts after 10 seconds', async () => {
     const timeout = new AbortController();
     const abortTimeout = vi
