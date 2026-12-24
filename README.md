@@ -340,6 +340,7 @@ For comparison, the Rust book has 1.2 million characters and 45,000 parts, and t
 - **Linked Images in PDF**: Only uploaded or embedded (`data:`) images are rendered; images referenced by URL or path are replaced by their alt text
 - **Font Rendering**: Some complex fonts may not render identically between PDF and DOCX
 - **Tables**: Columns share the page width equally in DOCX
+- **Wide Tables in PDF**: Long addresses and words in cells wrap, but many columns or long code in cells make the text of the whole PDF smaller
 - **Code Highlighting**: Syntax highlighting not included (monospace only)
 - **Page Breaks**: No explicit page break control
 - **Headers/Footers**: Not implemented in this POC
