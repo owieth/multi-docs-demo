@@ -19,10 +19,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${mono.variable} antialiased`}
-    >
+    <html lang="en" className={`${mono.variable} antialiased`}>
       <body>{children}</body>
     </html>
   );

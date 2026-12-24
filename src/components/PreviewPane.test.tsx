@@ -60,7 +60,7 @@ describe('PreviewPane', () => {
     expect(container.textContent).not.toContain(ERROR_TEXT);
   });
 
-  it('loads the preview code again when reopened after a failure', async () => {
+  it('loads the preview code again on retry after a failure', async () => {
     let online = false;
     vi.doMock('./MarkdownPreview', async importOriginal => {
       if (!online) throw new Error('Failed to load chunk');
@@ -71,10 +71,41 @@ describe('PreviewPane', () => {
     await waitForText(ERROR_TEXT);
 
     online = true;
-    await act(async () => root.render(null));
-    await show('# Title');
+    const retry = container.querySelector('button')!;
+    expect(retry.tabIndex).toBe(0);
+    await act(async () => retry.click());
     await waitForText('Title');
     expect(container.textContent).not.toContain(ERROR_TEXT);
+  });
+
+  it('keeps editing and exports available during an import failure', async () => {
+    vi.doMock('./MarkdownPreview', () => {
+      throw new Error('Offline');
+    });
+    const { MarkdownEditor } = await import('./MarkdownEditor');
+    const onExport = vi.fn();
+    await act(async () =>
+      root.render(
+        <MarkdownEditor
+          markdown="# Draft"
+          sampleMarkdown=""
+          hasUnsavedChanges
+          onMarkdownChange={() => {}}
+          styles={styles}
+          image={null}
+          loading={null}
+          error={null}
+          exported={null}
+          onExport={onExport}
+        />
+      )
+    );
+    await waitForText(ERROR_TEXT);
+    expect(container.querySelector('textarea')?.value).toBe('# Draft');
+    for (const button of container.querySelectorAll('header button')) {
+      await act(async () => (button as HTMLButtonElement).click());
+    }
+    expect(onExport.mock.calls).toEqual([['pdf'], ['docx']]);
   });
 
   it('waits for a pause in typing before it renders a long text', async () => {

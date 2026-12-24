@@ -1,6 +1,5 @@
 import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
 import { Tabs } from '@base-ui/react/tabs';
-import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import {
   useEffect,
@@ -12,11 +11,7 @@ import {
 } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Spinner } from './icons/Spinner';
-
-const PreviewPane = dynamic(
-  () => import('./PreviewPane').then(module => module.PreviewPane),
-  { ssr: false, loading: () => <p>Loading preview…</p> }
-);
+import { PreviewPane } from './PreviewPane';
 
 const REPLACE_ACTIONS = {
   clear: {
@@ -183,9 +178,9 @@ export function MarkdownEditor({
         {error && (
           <p
             role="alert"
-            className="bg-zinc-800 px-4 py-2 text-pretty wrap-anywhere"
+            className="bg-zinc-800 px-4 py-2 text-pretty wrap-anywhere text-red-200"
           >
-            {error}
+            <strong>Export error:</strong> {error}
           </p>
         )}
         <div role="status" className="bg-zinc-800 text-cyan-200">
@@ -201,7 +196,7 @@ export function MarkdownEditor({
         </div>
       </header>
       <div
-        className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[var(--split)_1fr] lg:grid-rows-1"
+        className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_1fr] lg:grid-cols-[var(--split)_1fr] lg:grid-rows-1"
         style={{ '--split': split + '%' } as React.CSSProperties}
       >
         <Tabs.Root
@@ -210,7 +205,7 @@ export function MarkdownEditor({
         >
           <Tabs.List
             aria-label="Document tools"
-            className="flex gap-5 border-b border-zinc-700 lg:gap-6"
+            className="flex flex-wrap gap-x-5 border-b border-zinc-700 lg:gap-6"
           >
             {['Markdown', 'Style', 'Image'].map(name => (
               <Tabs.Tab
@@ -269,7 +264,9 @@ export function MarkdownEditor({
         </Tabs.Root>
         <div className="flex min-h-0 min-w-0 flex-col bg-zinc-900">
           <div className="flex flex-wrap items-center gap-3 border-b border-zinc-700 px-4 py-2 lg:px-6 lg:py-3">
-            <h2 className="font-bold text-cyan-300">● Live preview</h2>
+            <h2 className="font-bold text-cyan-300">
+              <span aria-hidden="true">●</span> Live preview
+            </h2>
             <label className="hidden items-center gap-2 text-xs text-zinc-400 lg:flex">
               Split
               <input
@@ -283,23 +280,25 @@ export function MarkdownEditor({
                 onChange={e => setSplit(e.target.valueAsNumber)}
               />
             </label>
-            <button
-              className="ml-auto rounded border border-zinc-700 px-3 py-1 hover:border-cyan-300"
-              disabled={zoom === 60}
-              aria-label="Zoom out"
-              onClick={() => setZoom(zoom - 10)}
-            >
-              −
-            </button>
-            <output aria-label="Preview zoom">{zoom}%</output>
-            <button
-              className="rounded border border-zinc-700 px-3 py-1 hover:border-cyan-300"
-              disabled={zoom === 140}
-              aria-label="Zoom in"
-              onClick={() => setZoom(zoom + 10)}
-            >
-              +
-            </button>
+            <div className="ml-auto flex items-center gap-3">
+              <button
+                className="rounded border border-zinc-500 px-3 py-1 hover:border-cyan-300"
+                disabled={zoom === 60}
+                aria-label="Zoom out"
+                onClick={() => setZoom(zoom - 10)}
+              >
+                −
+              </button>
+              <output aria-label="Preview zoom">{zoom}%</output>
+              <button
+                className="rounded border border-zinc-500 px-3 py-1 hover:border-cyan-300"
+                disabled={zoom === 140}
+                aria-label="Zoom in"
+                onClick={() => setZoom(zoom + 10)}
+              >
+                +
+              </button>
+            </div>
           </div>
           <section
             aria-label="Preview"
