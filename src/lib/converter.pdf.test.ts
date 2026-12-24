@@ -220,6 +220,14 @@ describe('convertToPdf', () => {
     );
   });
 
+  it('names an installed monospaced font for code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    expect(runs[0].template).toMatch(
+      /\bcode \{\s+font-family: [^;]*'FreeMono', monospace;/
+    );
+  });
+
   it('stops waiting for fonts after 10 seconds', async () => {
     const timeout = new AbortController();
     const abortTimeout = vi

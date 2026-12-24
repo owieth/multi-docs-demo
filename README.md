@@ -385,6 +385,7 @@ Install wkhtmltopdf using your system's package manager (see Prerequisites).
 
 - On current macOS versions wkhtmltopdf 0.12.6 renders every font as Helvetica, including installed ones. No newer macOS build exists. Run the app in Docker (see above) to get the selected font
 - The `wkhtmltopdf` package from Debian and Ubuntu draws the selected font as outlines, so the text cannot be selected. The package used in the Dockerfile embeds the font
+- Code uses FreeMono, a monospaced font from the package `fonts-freefont-ttf` in the Dockerfile. Without it, or on macOS, code in PDFs is not monospaced
 - Ensure the server has network access to `fonts.googleapis.com` and `fonts.gstatic.com`
 - Verify the font name matches exactly (case-sensitive)
 

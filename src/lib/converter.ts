@@ -258,8 +258,10 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
       margin: 20px auto;
     }
 
+    /* The PDF engine replaces unknown names, even monospace, with a sans-serif
+       font. FreeMono is in the Docker image. */
     code {
-      font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', monospace;
+      font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', 'FreeMono', monospace;
       font-size: 10pt;
       background-color: #f4f4f5;
       padding: 2px 6px;
