@@ -41,31 +41,42 @@ afterEach(async () => {
 });
 
 describe('MarkdownEditor layout', () => {
-  it('lets the text field take the free height of the card', () => {
+  it('keeps the editor mounted while switching tools', async () => {
     const textarea = container.querySelector('textarea')!;
-    const pane = textarea.parentElement!;
-    const card = pane.parentElement!;
-
-    expect([...card.classList]).toEqual(
-      expect.arrayContaining(['flex', 'flex-col'])
-    );
-    expect([...pane.classList]).toEqual(
-      expect.arrayContaining(['grid', 'grow'])
-    );
-    expect([...textarea.classList]).toEqual(
-      expect.arrayContaining(['lg:h-full', 'lg:min-h-[500px]'])
-    );
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role=tab]');
+    expect([...tabs].map(tab => tab.textContent)).toEqual([
+      'Markdown',
+      'Style',
+      'Image',
+    ]);
+    textarea.setSelectionRange(2, 4);
+    for (const tab of [tabs[1], tabs[2], tabs[0]]) {
+      await act(async () => tab.click());
+      expect(tab.getAttribute('aria-selected')).toBe('true');
+      expect(container.querySelector('textarea')).toBe(textarea);
+      expect(textarea.selectionStart).toBe(2);
+      expect(textarea.selectionEnd).toBe(4);
+      expect(
+        container.querySelector('section[aria-label=Preview]')
+      ).toBeTruthy();
+    }
   });
-
-  it('keeps the preview in the same row as the text field', async () => {
-    const previewButton = [...container.querySelectorAll('button')].find(
-      button => button.textContent === 'Preview'
-    )!;
-    await act(async () => previewButton.click());
-
-    const textarea = container.querySelector('textarea')!;
+  it('fills available height and keeps zoom local to the preview', async () => {
     const preview = container.querySelector('section[aria-label=Preview]')!;
-    expect(preview.parentElement).toBe(textarea.parentElement);
-    expect(preview.classList).toContain('md:min-h-full');
+    expect(preview.classList).toContain('flex-1');
+    expect(container.querySelector('textarea')!.classList).toContain(
+      'lg:flex-1'
+    );
+    expect(
+      container.querySelector<HTMLInputElement>('[aria-label="Editor split"]')!
+        .value
+    ).toBe('44');
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!
+        .click()
+    );
+    expect(container.querySelector('output')!.textContent).toBe('110%');
+    expect(container.querySelector('textarea')!.value).toBe('# Title');
   });
 });

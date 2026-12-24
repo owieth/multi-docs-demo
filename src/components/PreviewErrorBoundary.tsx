@@ -33,7 +33,7 @@ export class PreviewErrorBoundary extends Component<
     return (
       <p role="alert" className="text-sm text-pretty text-red-700">
         The preview could not be shown. Your text is still in the editor. Change
-        it or open the preview again to retry.
+        it to retry.
       </p>
     );
   }

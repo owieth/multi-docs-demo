@@ -1,18 +1,22 @@
 import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
+import { Tabs } from '@base-ui/react/tabs';
+import dynamic from 'next/dynamic';
+import Image from 'next/image';
 import {
   useEffect,
   useEffectEvent,
-  useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { ConfirmDialog } from './ConfirmDialog';
-import { DocIcon } from './icons/DocIcon';
-import { PDFIcon } from './icons/PDFIcon';
 import { Spinner } from './icons/Spinner';
-import { PreviewPane } from './PreviewPane';
+
+const PreviewPane = dynamic(
+  () => import('./PreviewPane').then(module => module.PreviewPane),
+  { ssr: false, loading: () => <p>Loading preview…</p> }
+);
 
 const REPLACE_ACTIONS = {
   clear: {
@@ -42,6 +46,8 @@ function useModifierKeyLabel() {
 type ReplaceAction = keyof typeof REPLACE_ACTIONS;
 
 interface MarkdownEditorProps {
+  stylePanel?: React.ReactNode;
+  imagePanel?: React.ReactNode;
   markdown: string;
   sampleMarkdown: string;
   hasUnsavedChanges: boolean;
@@ -55,6 +61,8 @@ interface MarkdownEditorProps {
 }
 
 export function MarkdownEditor({
+  stylePanel,
+  imagePanel,
   markdown,
   sampleMarkdown,
   hasUnsavedChanges,
@@ -66,11 +74,14 @@ export function MarkdownEditor({
   exported,
   onExport,
 }: MarkdownEditorProps) {
-  const textareaId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [replaceAction, setReplaceAction] = useState<ReplaceAction>('clear');
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
+  const [split, setSplit] = useState(44);
+  const [zoom, setZoom] = useState(100);
+  const words = useMemo(() => {
+    return markdown.match(/\S+/g)?.length ?? 0;
+  }, [markdown]);
 
   const modifierKey = useModifierKeyLabel();
 
@@ -96,10 +107,6 @@ export function MarkdownEditor({
   }, []);
 
   function replaceText(action: ReplaceAction) {
-    // On small screens the preview hides the textarea, which gets focus next
-    if (textareaRef.current?.offsetParent === null) {
-      flushSync(() => setShowPreview(false));
-    }
     onMarkdownChange(action === 'clear' ? '' : sampleMarkdown);
   }
 
@@ -115,116 +122,199 @@ export function MarkdownEditor({
   }
 
   return (
-    <div className="flex min-w-0 flex-col rounded-lg border border-zinc-200 bg-white shadow-sm">
-      <div className="border-b border-zinc-200 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label
-            htmlFor={textareaId}
-            className="text-sm font-medium text-zinc-700"
-          >
-            Markdown Editor
-          </label>
-          <div className="flex flex-wrap gap-3 max-sm:grow">
-            <button
-              onClick={() => onExport('pdf')}
-              aria-keyshortcuts="Control+Enter Meta+Enter"
-              disabled={loading !== null}
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors max-sm:grow hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loading === 'pdf' ? <Spinner /> : <PDFIcon />}
-              Export PDF
-            </button>
-            <button
-              onClick={() => onExport('docx')}
-              aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
-              disabled={loading !== null}
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition-colors max-sm:grow hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loading === 'docx' ? <Spinner /> : <DocIcon />}
-              Export DOCX
-            </button>
+    <main className="flex min-h-dvh flex-col lg:h-dvh lg:min-h-96">
+      <header className="sticky top-0 z-10 shrink-0 border-b border-zinc-700 bg-zinc-950">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-4">
+          <h1 className="flex items-center gap-1 text-base font-bold sm:gap-2 sm:text-xl">
+            <Image
+              src="/icon.svg"
+              width={32}
+              height={32}
+              alt=""
+              className="size-6 sm:size-8"
+            />
+            multi_docs
+          </h1>
+          <div className="flex flex-wrap gap-2 sm:gap-3">
+            {(['pdf', 'docx'] as const).map(format => (
+              <button
+                key={format}
+                onClick={() => onExport(format)}
+                aria-keyshortcuts={
+                  format === 'pdf'
+                    ? 'Control+Enter Meta+Enter'
+                    : 'Control+Shift+Enter Meta+Shift+Enter'
+                }
+                disabled={loading !== null}
+                aria-busy={loading === format}
+                className="flex items-center gap-2 rounded border border-zinc-700 px-2 py-2 font-bold first:border-cyan-300 first:bg-cyan-300 first:text-cyan-950 enabled:hover:border-cyan-200 enabled:first:hover:bg-cyan-200 sm:px-4"
+              >
+                <span className="hidden sm:block">
+                  {loading === format ? (
+                    <Spinner />
+                  ) : (
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      className="size-5"
+                    >
+                      <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" />
+                    </svg>
+                  )}
+                </span>
+                <span>
+                  <span className="max-sm:sr-only">Export </span>
+                  {format.toUpperCase()}
+                </span>
+                <kbd
+                  aria-hidden="true"
+                  className="hidden text-xs font-normal sm:inline"
+                >
+                  {modifierKey}
+                  {format === 'docx' ? ' ⇧' : ''} ↵
+                </kbd>
+              </button>
+            ))}
           </div>
         </div>
-
         {error && (
           <p
             role="alert"
-            className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-pretty text-red-700"
+            className="bg-zinc-800 px-4 py-2 text-pretty wrap-anywhere"
           >
             {error}
           </p>
         )}
-
-        {/* Always mounted: screen readers only announce changes inside it */}
-        <div role="status">
+        <div role="status" className="bg-zinc-800 text-cyan-200">
+          {loading && (
+            <p className="px-4 py-2">Exporting {loading.toUpperCase()}…</p>
+          )}
           {exported && (
-            <p className="mt-3 rounded-md bg-green-50 px-3 py-2 text-sm text-pretty text-green-800">
+            <p className="px-4 py-2 text-pretty">
               Your {exported.toUpperCase()} is ready and the download should
               start now. If it does not, check whether your browser blocked it.
             </p>
           )}
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-2 py-1">
-        <button
-          type="button"
-          onClick={() => requestReplace('clear')}
-          disabled={markdown === ''}
-          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Clear
-        </button>
-        <button
-          type="button"
-          onClick={() => requestReplace('reset')}
-          disabled={markdown === sampleMarkdown}
-          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Reset to sample
-        </button>
-        <button
-          type="button"
-          aria-pressed={showPreview}
-          onClick={() => setShowPreview(!showPreview)}
-          className="rounded-md px-2 py-1.5 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 aria-pressed:bg-zinc-200"
-        >
-          Preview
-        </button>
-        <p className="ml-auto flex flex-wrap gap-x-3 px-2 py-1.5 text-xs text-zinc-600 pointer-coarse:hidden">
-          <span>
-            PDF: <kbd className="font-sans">{modifierKey}+Enter</kbd>
-          </span>
-          <span>
-            DOCX: <kbd className="font-sans">{modifierKey}+Shift+Enter</kbd>
-          </span>
-        </p>
-      </div>
-
+      </header>
       <div
-        data-preview={showPreview || undefined}
-        className="group grid grow data-preview:md:grid-cols-2"
+        className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[var(--split)_1fr] lg:grid-rows-1"
+        style={{ '--split': split + '%' } as React.CSSProperties}
       >
-        <textarea
-          ref={textareaRef}
-          id={textareaId}
-          value={markdown}
-          onChange={e => onMarkdownChange(e.target.value)}
-          className="block h-[300px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 group-data-preview:max-md:hidden lg:h-full lg:min-h-[500px]"
-          placeholder="Enter your markdown here..."
-        />
-
-        {showPreview && (
+        <Tabs.Root
+          defaultValue="Markdown"
+          className="flex min-h-0 min-w-0 flex-col border-zinc-700 px-4 pb-3 lg:border-r lg:px-6 lg:pb-4"
+        >
+          <Tabs.List
+            aria-label="Document tools"
+            className="flex gap-5 border-b border-zinc-700 lg:gap-6"
+          >
+            {['Markdown', 'Style', 'Image'].map(name => (
+              <Tabs.Tab
+                key={name}
+                value={name}
+                className="border-b-2 border-transparent py-4 font-bold text-zinc-400 hover:text-white data-active:border-cyan-300 data-active:text-cyan-300"
+              >
+                {name}
+                {name === 'Image' && image ? ' (1)' : ''}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+          <Tabs.Panel
+            keepMounted
+            value="Markdown"
+            className="flex min-h-0 flex-1 flex-col hidden:hidden"
+          >
+            <textarea
+              ref={textareaRef}
+              aria-label="Markdown Editor"
+              value={markdown}
+              onChange={e => onMarkdownChange(e.target.value)}
+              className="h-51 w-full resize-none py-3 leading-6 text-zinc-200 focus-visible:-outline-offset-2 lg:min-h-0 lg:flex-1 lg:py-6 lg:text-base lg:leading-7"
+              placeholder="Enter your markdown here..."
+            />
+            <div className="flex flex-wrap items-center gap-2 border-t border-zinc-700 pt-1 text-zinc-400 lg:pt-3">
+              <button
+                onClick={() => requestReplace('clear')}
+                disabled={!markdown}
+                className="p-2 font-bold enabled:hover:text-cyan-300"
+              >
+                Clear
+              </button>
+              <button
+                onClick={() => requestReplace('reset')}
+                disabled={markdown === sampleMarkdown}
+                className="p-2 font-bold enabled:hover:text-cyan-300"
+              >
+                Reset to sample
+              </button>
+              <span className="ml-auto text-xs">
+                {words} {words === 1 ? 'word' : 'words'}
+              </span>
+            </div>
+          </Tabs.Panel>
+          <Tabs.Panel
+            keepMounted
+            value="Style"
+            className="space-y-4 overflow-auto py-6"
+          >
+            {stylePanel}
+          </Tabs.Panel>
+          <Tabs.Panel keepMounted value="Image" className="overflow-auto py-6">
+            {imagePanel}
+          </Tabs.Panel>
+        </Tabs.Root>
+        <div className="flex min-h-0 min-w-0 flex-col bg-zinc-900">
+          <div className="flex flex-wrap items-center gap-3 border-b border-zinc-700 px-4 py-2 lg:px-6 lg:py-3">
+            <h2 className="font-bold text-cyan-300">● Live preview</h2>
+            <label className="hidden items-center gap-2 text-xs text-zinc-400 lg:flex">
+              Split
+              <input
+                aria-label="Editor split"
+                className="w-24 accent-cyan-300"
+                type="range"
+                min="32"
+                max="60"
+                value={split}
+                aria-valuetext={split + '% editor'}
+                onChange={e => setSplit(e.target.valueAsNumber)}
+              />
+            </label>
+            <button
+              className="ml-auto rounded border border-zinc-700 px-3 py-1 hover:border-cyan-300"
+              disabled={zoom === 60}
+              aria-label="Zoom out"
+              onClick={() => setZoom(zoom - 10)}
+            >
+              −
+            </button>
+            <output aria-label="Preview zoom">{zoom}%</output>
+            <button
+              className="rounded border border-zinc-700 px-3 py-1 hover:border-cyan-300"
+              disabled={zoom === 140}
+              aria-label="Zoom in"
+              onClick={() => setZoom(zoom + 10)}
+            >
+              +
+            </button>
+          </div>
           <section
             aria-label="Preview"
             tabIndex={0}
-            className="h-[60dvh] overflow-auto rounded-b-lg p-4 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-hidden focus-visible:ring-inset md:h-0 md:min-h-full md:border-l md:border-zinc-200"
+            className="min-h-0 flex-1 overflow-auto bg-[url(/dots.svg)] p-4 focus-visible:-outline-offset-2 lg:p-8"
           >
-            <PreviewPane markdown={markdown} styles={styles} image={image} />
+            <div
+              className="mx-auto min-h-full max-w-160 bg-white p-5 text-zinc-900 lg:p-8 xl:p-12"
+              style={{ zoom: zoom / 100 }}
+            >
+              <PreviewPane markdown={markdown} styles={styles} image={image} />
+            </div>
           </section>
-        )}
+        </div>
       </div>
-
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
@@ -232,6 +322,6 @@ export function MarkdownEditor({
         onConfirm={() => replaceText(replaceAction)}
         confirmFocusRef={textareaRef}
       />
-    </div>
+    </main>
   );
 }

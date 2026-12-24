@@ -9,38 +9,25 @@ import { MarkdownEditor } from './MarkdownEditor';
 import { StyleControls } from './StyleControls';
 import { StylePreview } from './StylePreview';
 
-const SAMPLE_MARKDOWN = `# Document Title
+const SAMPLE_MARKDOWN = `# Field notes
 
-This is a sample document demonstrating the markdown to PDF/DOCX converter with custom styling.
+A short guide to keeping a useful record of a day outdoors.
 
-## Introduction
+## Before you leave
 
-Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+Choose one question for the walk. A narrow focus makes small changes easier to spot.
 
 [IMAGE_PLACEHOLDER]
 
-### Key Features
+## At the trailhead
 
-- Custom fonts and typography
-- Heading colors that match across formats
-- Image support with centering
-- Code block formatting
+- Record the time and weather.
+- Sketch a landmark you can find again.
+- Note the first sound you hear.
 
-## Code Example
+## Back at home
 
-Here's a code snippet:
-
-\`\`\`javascript
-function greet(name) {
-  return \`Hello, \${name}!\`;
-}
-\`\`\`
-
-## Conclusion
-
-> This blockquote demonstrates styled quotes in both PDF and DOCX output.
-
-Thank you for trying this converter!
+> Return to the same place in a month. What changed?
 `;
 
 interface DocumentConverterProps {
@@ -114,31 +101,28 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
   }
 
   return (
-    <>
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-        <MarkdownEditor
-          markdown={markdown}
-          sampleMarkdown={SAMPLE_MARKDOWN}
-          hasUnsavedChanges={hasUnsavedChanges}
-          onMarkdownChange={setMarkdown}
-          styles={styles}
-          image={image}
-          loading={loading}
-          error={error}
-          exported={exported}
-          onExport={handleExport}
-        />
-
-        <div className="space-y-4">
+    <MarkdownEditor
+      markdown={markdown}
+      sampleMarkdown={SAMPLE_MARKDOWN}
+      hasUnsavedChanges={hasUnsavedChanges}
+      onMarkdownChange={setMarkdown}
+      styles={styles}
+      image={image}
+      loading={loading}
+      error={error}
+      exported={exported}
+      onExport={handleExport}
+      stylePanel={
+        <>
           <StyleControls
             fonts={fonts}
             styles={styles}
             onStylesChange={setStyles}
           />
-          <ImageUpload image={image} onImageChange={setImage} />
           <StylePreview styles={styles} />
-        </div>
-      </div>
-    </>
+        </>
+      }
+      imagePanel={<ImageUpload image={image} onImageChange={setImage} />}
+    />
   );
 }

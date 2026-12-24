@@ -65,10 +65,11 @@ describe('MarkdownEditor export buttons', () => {
       await show(format);
 
       const buttons = exportButtons();
-      expect(buttons.map(button => button.textContent)).toEqual([
-        'Export PDF',
-        'Export DOCX',
-      ]);
+      expect(
+        buttons.map(
+          button => button.querySelector('span:nth-child(2)')?.textContent
+        )
+      ).toEqual(['Export PDF', 'Export DOCX']);
       expect(buttons.every(button => button.disabled)).toBe(true);
       expect(container.querySelectorAll('.animate-spin')).toHaveLength(1);
     }
