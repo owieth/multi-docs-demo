@@ -263,6 +263,7 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
     code {
       font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', 'FreeMono', monospace;
       font-size: 10pt;
+      word-wrap: break-word; /* A long word would shrink the whole document */
       background-color: #f4f4f5;
       padding: 2px 6px;
       border-radius: 3px;

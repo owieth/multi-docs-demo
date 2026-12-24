@@ -301,6 +301,13 @@ describe('convertToPdf', () => {
     );
   });
 
+  it('wraps long inline code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [, code] = runs[0].template.match(/\n {4}code \{([^}]*)\}/)!;
+    expect(code).toContain('word-wrap: break-word;');
+  });
+
   it('wraps long lines of code', async () => {
     await convertToPdf({ markdown: 'text', styles });
 
