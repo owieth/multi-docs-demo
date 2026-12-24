@@ -59,7 +59,7 @@ export function ColorField({
           onBlur={() => setShowError(invalidText !== null)}
           aria-invalid={showError}
           aria-describedby={showError ? errorId : undefined}
-          className="flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 aria-invalid:border-red-500"
+          className="w-full min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 aria-invalid:border-red-500"
         />
       </div>
       {showError && (
