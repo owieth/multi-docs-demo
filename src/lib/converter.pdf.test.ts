@@ -228,6 +228,15 @@ describe('convertToPdf', () => {
     );
   });
 
+  it('wraps long lines of code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [, pre] = runs[0].template.match(/\bpre \{([^}]*)\}/)!;
+    expect(pre).toContain('white-space: pre-wrap;');
+    expect(pre).toContain('word-wrap: break-word;');
+    expect(pre).not.toContain('overflow');
+  });
+
   it('stops waiting for fonts after 10 seconds', async () => {
     const timeout = new AbortController();
     const abortTimeout = vi

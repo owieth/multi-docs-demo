@@ -272,7 +272,8 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
       background-color: #f4f4f5;
       padding: 16px;
       border-radius: 6px;
-      overflow-x: auto;
+      white-space: pre-wrap;
+      word-wrap: break-word;
       margin-bottom: 16px;
     }
 
