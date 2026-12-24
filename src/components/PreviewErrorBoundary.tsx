@@ -32,8 +32,14 @@ export class PreviewErrorBoundary extends Component<
 
     return (
       <p role="alert" className="text-sm text-pretty text-red-700">
-        The preview could not be shown. Your text is still in the editor. Change
-        it to retry.
+        The preview could not be shown. Your text is still in the editor.{' '}
+        <button
+          type="button"
+          className="font-bold underline focus-visible:outline-red-700"
+          onClick={() => this.setState({ failed: false })}
+        >
+          Retry preview
+        </button>
       </p>
     );
   }

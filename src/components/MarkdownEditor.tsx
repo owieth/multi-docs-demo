@@ -1,6 +1,5 @@
 import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
 import { Tabs } from '@base-ui/react/tabs';
-import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import {
   useEffect,
@@ -12,11 +11,7 @@ import {
 } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Spinner } from './icons/Spinner';
-
-const PreviewPane = dynamic(
-  () => import('./PreviewPane').then(module => module.PreviewPane),
-  { ssr: false, loading: () => <p>Loading preview…</p> }
-);
+import { PreviewPane } from './PreviewPane';
 
 const REPLACE_ACTIONS = {
   clear: {
