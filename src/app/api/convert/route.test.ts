@@ -5,6 +5,7 @@ import {
   ExportTimeoutError,
   ImageLimitError,
 } from '@/lib/converter';
+import { DocumentLimitError } from '@/lib/text-limit';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
@@ -178,6 +179,21 @@ describe('POST /api/convert', () => {
 
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ error: 'Image too large' });
+    }
+  );
+
+  it.each([
+    { format: 'pdf', convert: convertToPdf },
+    { format: 'docx', convert: convertToDocx },
+  ])(
+    'explains when a document is too long for $format',
+    async ({ format, convert }) => {
+      vi.mocked(convert).mockRejectedValue(new DocumentLimitError('Too long'));
+
+      const response = await post({ ...validBody, format });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Too long' });
     }
   );
 

@@ -123,6 +123,13 @@ afterEach(() => {
 });
 
 describe('convertToPdf', () => {
+  it('starts no process for a document that is too long', async () => {
+    await expect(
+      convertToPdf({ markdown: 'a\n\n'.repeat(50_001), styles })
+    ).rejects.toThrow(/too long to export/);
+    expect(execFile).not.toHaveBeenCalled();
+  });
+
   it('runs the PDF engine without file, network or script access', async () => {
     await convertToPdf({ markdown: 'text', styles });
 
@@ -396,7 +403,9 @@ describe('PDF images', () => {
     const png = await solidImage(1, 1).png().toBuffer();
     vi.spyOn(Date, 'now').mockReturnValue(30_000).mockReturnValueOnce(0);
 
-    await expect(exportImages(dataUri(png))).rejects.toThrow('timed out');
+    await expect(exportImages(dataUri(png))).rejects.toThrow(
+      'took longer than 30 seconds'
+    );
     expect(engineRuns).toHaveLength(0);
   });
 

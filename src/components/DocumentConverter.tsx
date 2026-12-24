@@ -1,6 +1,7 @@
 'use client';
 
 import { getExportErrorMessage } from '@/lib/exportError';
+import { checkTextLength } from '@/lib/text-limit';
 import { ExportFormat, StyleConfig, UploadedImage } from '@/types';
 import { useEffect, useState } from 'react';
 import { ImageUpload } from './ImageUpload';
@@ -78,6 +79,8 @@ export function DocumentConverter({ fonts }: DocumentConverterProps) {
     setExported(null);
 
     try {
+      checkTextLength(markdown);
+
       const response = await fetch('/api/convert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

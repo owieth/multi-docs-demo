@@ -116,7 +116,7 @@ sequenceDiagram
 
 ### DOCX Generation
 
-1. **Parse Markdown** - Uses `marked.js` to tokenize markdown into AST
+1. **Parse Markdown** - Uses `marked.js` to tokenize markdown into AST, and rejects documents over the [length limits](#document-length)
 2. **Check Images** - The size of each image is read from its header, with the same limits as in PDF
 3. **Build Document Programmatically** - Uses `docx` library to create:
    - Paragraphs with font family and size
@@ -142,6 +142,10 @@ sequenceDiagram
 | Fonts           | Google Fonts API        |
 
 ## Prerequisites
+
+### Node.js
+
+Node.js 22.19 or later, or 23.9 or later. Older versions cannot export documents. The Docker image and the CI checks use Node.js 24.
 
 ### System Dependencies
 
@@ -225,7 +229,9 @@ multi-docs-demo/
 │   ├── lib/
 │   │   ├── converter.ts          # PDF/DOCX conversion logic
 │   │   ├── exportError.ts        # Message for failed exports
-│   │   └── markdownPreview.ts    # Markdown to sanitised HTML
+│   │   ├── markdownPreview.ts    # Markdown to sanitised HTML
+│   │   ├── parse-document.ts     # Parses markdown within the limits
+│   │   └── text-limit.ts         # Text length limit, also used in the browser
 │   └── types/
 │       └── index.ts              # Shared types
 ├── templates/
@@ -261,7 +267,7 @@ Converts markdown to PDF or DOCX format.
 **Response:**
 
 - `200 OK` - Binary file (PDF or DOCX)
-- `400 Bad Request` - Missing or invalid fields, or images over the limits (see [Images not appearing](#images-not-appearing))
+- `400 Bad Request` - Missing or invalid fields, a document over the limits (see [Document length](#document-length)), or images over the limits (see [Images not appearing](#images-not-appearing))
 - `413 Payload Too Large` - Request body over 5 MB (an image of about 3.7 MB)
 - `429 Too Many Requests` - More than 30 requests per minute from one address (see `Retry-After`)
 - `500 Internal Server Error` - Conversion failed or took longer than 30 seconds
@@ -316,6 +322,17 @@ If no image is uploaded, the placeholder is automatically removed from the outpu
 6. The file downloads automatically
 
 Keyboard: `Ctrl+Enter` exports a PDF and `Ctrl+Shift+Enter` a DOCX (`⌘` instead of `Ctrl` on macOS).
+
+## Document Length
+
+PDF and DOCX exports have the same limits. A document over them is rejected with a message, and the text stays in the editor.
+
+- **2 million characters**, without embedded images. The editor checks this before it sends the document. In scripts that need three bytes per character, such as Chinese or Hindi, the limit of 5 MB per request comes first, at about 1.7 million characters.
+- **100,000 parts.** Short lines cost as much as long ones, so the number of characters alone does not show how large an export gets. Each paragraph, link, bold or italic phrase and stretch of text between them counts as one part, so a plain paragraph is two: the paragraph and its text. A line of code, heading, list item, table cell, piece of inline code, escaped character or horizontal rule counts as 2, an ordered list as 4, an image as 5 and a table as 30.
+- **100 levels** of nested lists, quotes and formatting. A nested list takes two levels.
+- **Two seconds of processor time** to parse the markdown. Large books take about 0.25 seconds; only text with thousands of unclosed or nested formatting marks in one paragraph, or similar, takes longer. Time spent waiting for a busy processor does not count, up to 20 seconds.
+
+For comparison, the Rust book has 1.2 million characters and 45,000 parts, and the Rust reference 1.2 million and 79,000. Long PDF exports can reach the time limit of 30 seconds first, and then also fail with a message.
 
 ## Limitations
 

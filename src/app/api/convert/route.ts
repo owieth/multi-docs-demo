@@ -14,6 +14,7 @@ import {
 import { isSupportedImage } from '@/lib/image';
 import { getClientAddress, RateLimiter } from '@/lib/rate-limit';
 import { BodyTooLargeError, readJsonBody } from '@/lib/request-body';
+import { DocumentLimitError } from '@/lib/text-limit';
 
 import { StyleConfig } from '@/types';
 import { NextRequest, NextResponse } from 'next/server';
@@ -153,7 +154,10 @@ export async function POST(request: NextRequest) {
       return new NextResponse(null, { status: 499 });
     }
 
-    if (error instanceof ImageLimitError) {
+    if (
+      error instanceof ImageLimitError ||
+      error instanceof DocumentLimitError
+    ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
