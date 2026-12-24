@@ -25,6 +25,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import sharp from 'sharp';
 import { promisify } from 'util';
+import { PngBudget } from './converted-png';
 import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
 import { IMAGE_PLACEHOLDER, parseDocument } from './parse-document';
 
@@ -497,6 +498,11 @@ const MAX_DOCUMENT_PIXELS = 100_000_000;
 const MIN_IMAGE_COST = 1_000_000;
 const DOCUMENT_LIMIT_MESSAGE = `Images in one document must not have more than ${MAX_DOCUMENT_PIXELS / 1_000_000} megapixels in total, and each one counts as at least ${MIN_IMAGE_COST / 1_000_000}`;
 
+// PNG files that DOCX export creates can be far larger than their source. The docx
+// library zips all of them in one step that blocks the server, so together they
+// may not take more. Screenshots compress well and usually stay far below it.
+const MAX_CONVERTED_BYTES = 50_000_000;
+
 // Even parsing an SVG can take seconds, so sharp must never see one
 sharp.block({ operation: ['VipsForeignLoadSvg'] });
 
@@ -615,11 +621,13 @@ async function loadPdfImage(
   };
 }
 
+// Returns a function that gives the image, for use after all images are loaded
 async function loadImage(
   source: Buffer,
   budget: { pixels: number },
-  deadline: number
-): Promise<EmbeddedImage> {
+  deadline: number,
+  pngBudget: PngBudget
+): Promise<() => Promise<EmbeddedImage>> {
   const { image, format, orientation, width, height } = await openImage(
     source,
     budget,
@@ -643,18 +651,17 @@ async function loadImage(
     // Decodes every pixel, so truncated files throw. The timeout does not apply
     // here, but the checks above keep this short.
     await image.stats();
-    return { data: source, type, ...size };
+    return async () => ({ data: source, type, ...size });
   }
 
   // DOCX cannot hold formats such as WebP, and viewers may ignore EXIF rotation
   const upright = image.autoOrient();
-  return format === 'jpeg'
-    ? {
-        data: await upright.jpeg({ quality: 90 }).toBuffer(),
-        type: 'jpg',
-        ...size,
-      }
-    : { data: await upright.png().toBuffer(), type: 'png', ...size };
+  if (format === 'jpeg') {
+    const data = await upright.jpeg({ quality: 90 }).toBuffer();
+    return async () => ({ data, type: 'jpg', ...size });
+  }
+  const getPng = await pngBudget.add(upright);
+  return async () => ({ data: await getPng(), type: 'png', ...size });
 }
 
 function checkDocxProgress(deadline: number, signal: AbortSignal | undefined) {
@@ -687,20 +694,31 @@ async function loadImages(
 
   const images: ImageMap = new Map([...sources.keys()].map(key => [key, null]));
   const budget = { pixels: MAX_DOCUMENT_PIXELS };
-  for (const [key, base64] of sources) {
-    checkDocxProgress(deadline, signal);
-    try {
-      const image = await loadImage(
-        Buffer.from(base64, 'base64'),
-        budget,
-        deadline
-      );
-      images.set(key, createImageRun(image));
-    } catch (error) {
-      if (error instanceof ImageLimitError) throw error;
-      console.error('Could not embed image in DOCX:', error);
+  const pngBudget = new PngBudget(MAX_CONVERTED_BYTES);
+  const loaded = new Map<string, () => Promise<EmbeddedImage>>();
+
+  const forEachImage = async <T>(
+    entries: Map<string, T>,
+    process: (key: string, value: T) => Promise<void>
+  ) => {
+    for (const [key, value] of entries) {
+      checkDocxProgress(deadline, signal);
+      try {
+        await process(key, value);
+      } catch (error) {
+        if (error instanceof ImageLimitError) throw error;
+        console.error('Could not embed image in DOCX:', error);
+      }
     }
-  }
+  };
+
+  await forEachImage(sources, async (key, base64) => {
+    const source = Buffer.from(base64, 'base64');
+    loaded.set(key, await loadImage(source, budget, deadline, pngBudget));
+  });
+  await forEachImage(loaded, async (key, getImage) => {
+    images.set(key, createImageRun(await getImage()));
+  });
   return images;
 }
 
