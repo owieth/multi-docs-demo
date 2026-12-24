@@ -178,9 +178,9 @@ export function MarkdownEditor({
         {error && (
           <p
             role="alert"
-            className="bg-zinc-800 px-4 py-2 text-pretty wrap-anywhere"
+            className="bg-zinc-800 px-4 py-2 text-pretty wrap-anywhere text-red-200"
           >
-            {error}
+            <strong>Export error:</strong> {error}
           </p>
         )}
         <div role="status" className="bg-zinc-800 text-cyan-200">
