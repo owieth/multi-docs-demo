@@ -15,10 +15,10 @@ export function StyleControls({
   return (
     <>
       {/* Font Selector */}
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div className="rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-sm">
         <label
           htmlFor="font-family"
-          className="mb-2 block text-sm font-medium text-zinc-700"
+          className="mb-2 block text-sm font-medium text-zinc-100"
         >
           Font Family
         </label>
@@ -28,7 +28,7 @@ export function StyleControls({
           onChange={e =>
             onStylesChange({ ...styles, fontFamily: e.target.value })
           }
-          className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="w-full rounded-md border border-zinc-500 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-300"
         >
           {fonts.map(font => (
             <option key={font} value={font}>
@@ -39,7 +39,7 @@ export function StyleControls({
       </div>
 
       {/* Color Pickers */}
-      <div className="space-y-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div className="space-y-4 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-sm">
         <ColorField
           id="primary-color"
           label="H1 Color (Primary)"
