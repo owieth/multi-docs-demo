@@ -115,7 +115,7 @@ export function MarkdownEditor({
   }
 
   return (
-    <div className="min-w-0 rounded-lg border border-zinc-200 bg-white shadow-sm">
+    <div className="flex min-w-0 flex-col rounded-lg border border-zinc-200 bg-white shadow-sm">
       <div className="border-b border-zinc-200 p-4">
         <div className="flex items-center justify-between">
           <label
@@ -203,14 +203,14 @@ export function MarkdownEditor({
 
       <div
         data-preview={showPreview || undefined}
-        className="group data-preview:md:grid data-preview:md:grid-cols-2"
+        className="group grid grow data-preview:md:grid-cols-2"
       >
         <textarea
           ref={textareaRef}
           id={textareaId}
           value={markdown}
           onChange={e => onMarkdownChange(e.target.value)}
-          className="block h-[300px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 group-data-preview:max-md:hidden lg:h-[500px]"
+          className="block h-[300px] w-full resize-none rounded-b-lg p-4 font-mono text-sm text-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 group-data-preview:max-md:hidden lg:h-full lg:min-h-[500px]"
           placeholder="Enter your markdown here..."
         />
 
