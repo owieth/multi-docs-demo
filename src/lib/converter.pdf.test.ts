@@ -231,6 +231,13 @@ describe('convertToPdf', () => {
     );
   });
 
+  it('wraps long words', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [, body] = runs[0].template.match(/\bbody \{([^}]*)\}/)!;
+    expect(body).toContain('word-wrap: break-word;');
+  });
+
   it('stops waiting for fonts after 10 seconds', async () => {
     const timeout = new AbortController();
     const abortTimeout = vi
@@ -618,6 +625,49 @@ describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
       '<p>alt text</p>'
     );
     expect(render('a ![alt](image.png)')).not.toContain('<img');
+  });
+
+  describe('long words in tables', () => {
+    const address = `https://example.com/${'docs/'.repeat(20)}`;
+
+    it('lets long addresses break after separators', () => {
+      const html = render(
+        `| Name | Address |\n|---|---|\n| ordinary words | <${address}?a=1&b=2> |`
+      );
+
+      expect(html).toContain('/<wbr>docs/docs/<wbr>docs/docs/<wbr>');
+      expect(html).toContain(`href="${address}?a=1&amp;b=2"`);
+      expect(html).toContain('<td>ordinary words</td>');
+    });
+
+    it('lets long words without separators break after 40 characters', () => {
+      const html = render(`| a |\n|---|\n| ${'ä'.repeat(100)} |`);
+
+      const part = 'ä'.repeat(40);
+      expect(html).toContain(`>${part}<wbr>${part}<wbr>${'ä'.repeat(20)}<`);
+    });
+
+    it('adds few breaks to a cell with many separators', () => {
+      const html = render(`| a |\n|---|\n| ${'/'.repeat(92)} |`);
+
+      expect(html.match(/<wbr>/g)).toHaveLength(9);
+    });
+
+    it('keeps accents with their letters', () => {
+      const html = render(`| a |\n|---|\n| b${'a\u0308'.repeat(100)} |`);
+
+      expect(html).toContain('<wbr>');
+      expect(html).not.toContain('<wbr>\u0308');
+    });
+
+    it.each([
+      '| Name | Mail | Website | Phone |\n|---|---|---|---|\n| Alexandra Musterfrau | alexandra.musterfrau@example.com | https://www.example.com/team | +41 44 000 00 00 |',
+      `| a | b |\n|---|---|\n| https://example.com/docs/getting-started/setup | ${'word '.repeat(30)} |`,
+      `| a |\n|---|\n| Donaudampfschifffahrt | \n\n${address}`,
+      `|${' Donaudampfschifffahrt |'.repeat(8)}\n|${'---|'.repeat(8)}`,
+    ])('adds no breaks to %j', markdown => {
+      expect(render(markdown)).not.toContain('<wbr>');
+    });
   });
 
   it('keeps web, mail and anchor links only', () => {

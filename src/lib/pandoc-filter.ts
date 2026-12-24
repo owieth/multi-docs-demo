@@ -58,6 +58,54 @@ function Image(el)
   return el
 end
 
+-- About as many characters fit side by side in a table, with cell padding. This
+-- depends on the letters and the font, so it is a low estimate.
+local LINE_LENGTH, CELL_PADDING = 90, 4
+
+-- Table columns are at least as wide as their longest word
+local function fits_page(el)
+  local rows = { table.unpack(el.head.rows) }
+  for _, body in ipairs(el.bodies) do
+    for _, row in ipairs(body.body) do table.insert(rows, row) end
+  end
+  local widths, total = {}, 0
+  for _, row in ipairs(rows) do
+    for column, cell in ipairs(row.cells) do
+      local function measure(word)
+        widths[column] = math.max(widths[column] or 0, utf8.len(word.text))
+      end
+      pandoc.walk_block(pandoc.Div(cell.contents), { Str = measure, Code = measure })
+    end
+  end
+  for _, width in pairs(widths) do total = total + width + CELL_PADDING end
+  return total <= LINE_LENGTH
+end
+
+-- Every part takes memory, so parts have at least 10 characters. An accent, which
+-- starts with one of these two bytes, stays with its letter.
+local function add_line_breaks(el)
+  if utf8.len(el.text) <= 40 then return nil end
+  local inlines, part, length = {}, '', 0
+  for char in el.text:gmatch(utf8.charpattern) do
+    local can_break = length >= 40 or length >= 10 and part:match('[/?&=._-]$')
+    if can_break and not char:match('^[\\xCC\\xCD]') then
+      table.insert(inlines, pandoc.Str(part))
+      table.insert(inlines, pandoc.RawInline('html', '<wbr>'))
+      part, length = '', 0
+    end
+    part, length = part .. char, length + 1
+  end
+  table.insert(inlines, pandoc.Str(part))
+  return inlines
+end
+
+-- A table that is too wide makes the PDF engine shrink the whole document, so
+-- long words such as addresses can break there. Shorter words never do.
+function Table(el)
+  strip_attributes(el)
+  return fits_page(el) and el or pandoc.walk_block(el, { Str = add_line_breaks })
+end
+
 function Link(el)
   local target = el.target:lower()
   if target:match('^https?://') or target:match('^mailto:') or target:match('^#') then
@@ -71,5 +119,4 @@ CodeBlock = strip_attributes
 Div = strip_attributes
 Header = strip_attributes
 Span = strip_attributes
-Table = strip_attributes
 `;
