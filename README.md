@@ -39,7 +39,7 @@ Open [localhost:3000](http://localhost:3000) or the address printed by Next.js. 
 - On macOS without Docker, wkhtmltopdf renders every font as Helvetica in PDFs. Code appears in a normal font and very long bold code can lose a character or two at the end of a line.
 - Very long code in table cells or many columns can make the text of the entire PDF smaller. DOCX gives columns equal widths.
 - Links within the same document stay plain text in DOCX. Web and email links can remain clickable.
-- Use Markdown instead of raw HTML. PDF strips raw markup. External image paths and URLs export as alternative text. Upload the image or embed its data.
+- Use Markdown instead of raw HTML. PDF export removes raw HTML tags but keeps the text inside inline tags and turns `<br>` into a line break. External image paths and URLs export as alternative text. Upload the image or embed its data.
 - Images over 25 megapixels are reduced in PDF and replaced with a note in DOCX. There are no controls for headers, footers or manual page breaks.
 
 ## Export limits
@@ -71,7 +71,7 @@ Send JSON to `POST /api/convert` with the following fields.
 }
 ```
 
-Use `pdf` or `docx`. The optional `image` object takes `mimeType` and `base64` without a data URL prefix. A successful request returns a binary attachment named `document.pdf` or `document.docx`. Errors include a JSON `error` message. Check input on 400 or 413, retry later on 429 or 503, and check the server log on 500.
+Use `pdf` or `docx`. The optional `image` object takes `mimeType` and `base64` without a data URL prefix. A successful request returns a binary attachment named `document.pdf` or `document.docx`. Errors include a JSON `error` message. Check input on 400 or 413 and retry later on 429 or 503. If a 500 response says the export exceeded 30 seconds, retry with less text or fewer images. For other 500 errors, check the server log.
 
 ## Architecture
 

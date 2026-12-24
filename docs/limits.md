@@ -16,7 +16,7 @@ Both exports use the [same parser limits](../src/lib/parse-document.ts). A short
 - Up to 100 levels of nesting. A list and its items use two levels. A separate guard stops the parser after 250,000 table cells, including padded cells and repeated parsing.
 - Parsing starts with a two-second timeout. If little processor time was available, the parser can retry once with up to 20 seconds. Simplify deeply nested formatting or split the text at a heading if parsing fails.
 
-The [converter](../src/lib/converter.ts) gives Pandoc, PDF image processing and wkhtmltopdf a shared 30-second budget after font retrieval. DOCX checks a 30-second deadline during conversion. These are processing limits, not an end-to-end request timeout.
+The [converter](../src/lib/converter.ts) gives Pandoc, PDF image processing and wkhtmltopdf a shared 30-second budget after font retrieval. DOCX checks a 30-second deadline during conversion. These limits apply to processing time. If conversion exceeds its budget, the API returns HTTP 500 and suggests reducing the text or image count.
 
 ## Images
 
