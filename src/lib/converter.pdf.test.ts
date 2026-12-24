@@ -220,23 +220,6 @@ describe('convertToPdf', () => {
     );
   });
 
-  it('names an installed monospaced font for code', async () => {
-    await convertToPdf({ markdown: 'text', styles });
-
-    expect(runs[0].template).toMatch(
-      /\bcode \{\s+font-family: [^;]*'FreeMono', monospace;/
-    );
-  });
-
-  it('wraps long lines of code', async () => {
-    await convertToPdf({ markdown: 'text', styles });
-
-    const [, pre] = runs[0].template.match(/\bpre \{([^}]*)\}/)!;
-    expect(pre).toContain('white-space: pre-wrap;');
-    expect(pre).toContain('word-wrap: break-word;');
-    expect(pre).not.toContain('overflow');
-  });
-
   it('stops waiting for fonts after 10 seconds', async () => {
     const timeout = new AbortController();
     const abortTimeout = vi
@@ -308,6 +291,23 @@ describe('convertToPdf', () => {
     for (const { options } of runs) {
       expect(existsSync(String(options.cwd))).toBe(false);
     }
+  });
+
+  it('names an installed monospaced font for code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    expect(runs[0].template).toMatch(
+      /\bcode \{\s+font-family: [^;]*'FreeMono', monospace;/
+    );
+  });
+
+  it('wraps long lines of code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [, pre] = runs[0].template.match(/\bpre \{([^}]*)\}/)!;
+    expect(pre).toContain('white-space: pre-wrap;');
+    expect(pre).toContain('word-wrap: break-word;');
+    expect(pre).not.toContain('overflow');
   });
 
   it('keeps style values literal in the pandoc template', async () => {
