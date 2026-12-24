@@ -18,7 +18,11 @@ import { join } from 'path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crc32 } from 'zlib';
-import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
+import {
+  IMAGE_LIST_FILE,
+  PANDOC_FORMAT,
+  SELF_CONTAINED_FILTER,
+} from './pandoc-filter';
 
 vi.mock('child_process', async importOriginal => ({
   ...(await importOriginal<typeof import('child_process')>()),
@@ -137,6 +141,7 @@ describe('convertToPdf', () => {
     expect(runs[0].args).toContainEqual(
       expect.stringMatching(/^--lua-filter=/)
     );
+    expect(readOption(runs[0].args, '--from')).toBe(PANDOC_FORMAT);
     const { file, args, options } = engineRuns[0];
     expect(file).toBe('wkhtmltopdf');
     expect(args).toEqual(
@@ -504,7 +509,7 @@ describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
       'pandoc',
       [
         '-f',
-        'markdown',
+        PANDOC_FORMAT,
         '-t',
         'html',
         '--wrap=none',
@@ -558,6 +563,19 @@ describe.skipIf(!hasPandoc && !process.env.CI)('SELF_CONTAINED_FILTER', () => {
       'data:image/png;base64,AA==',
       'data:image/svg+xml,x',
     ]);
+  });
+
+  it.each([
+    '![My garden](data:image/png;base64,AA==)',
+    '![My garden](data:image/png;base64,AA== "Title")',
+    '- ![My garden](data:image/png;base64,AA==)',
+    '> ![My garden](data:image/png;base64,AA==)',
+  ])('prints no caption for %s', markdown => {
+    const html = render(markdown);
+
+    expect(html).toMatch(/<img\s[^>]*alt="My garden"/);
+    expect(html).not.toContain('<fig');
+    expect(html.replace(/<[^>]*>/g, '').trim()).toBe('');
   });
 
   it('replaces linked images with their alt text', () => {

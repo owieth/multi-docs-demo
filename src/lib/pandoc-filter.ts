@@ -1,6 +1,10 @@
 // Lists the data URI of every distinct image, one per line
 export const IMAGE_LIST_FILE = 'images.txt';
 
+// Without figures, pandoc prints no image description as a caption. The preview
+// and the DOCX export do not show descriptions either.
+export const PANDOC_FORMAT = 'markdown-implicit_figures';
+
 // Pandoc Lua filter that reduces a document to self-contained content before
 // it reaches the PDF engine: no raw markup, no metadata, no external resources.
 // Images are moved to IMAGE_LIST_FILE and referenced as "image-<line number>".
@@ -52,17 +56,6 @@ function Image(el)
     height = is_dimension(height) and height or nil,
   }
   return el
-end
-
-function Figure(el)
-  local has_image = false
-  pandoc.walk_block(el, { Image = function() has_image = true end })
-  if not has_image then
-    return el.content:map(function(block)
-      return block.t == 'Plain' and pandoc.Para(block.content) or block
-    end)
-  end
-  return strip_attributes(el)
 end
 
 function Link(el)
