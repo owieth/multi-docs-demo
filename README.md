@@ -8,6 +8,8 @@ Write Markdown, preview it as you edit and download a consistently styled PDF or
 
 Use Node.js 24 and pnpm 10.29.3. The package also accepts Node.js 22.19 through 22.x or 23.9 and newer. For PDF export, install [Pandoc](https://pandoc.org/installing.html) and [wkhtmltopdf](https://wkhtmltopdf.org/downloads.html) on the server and make both commands available on PATH. DOCX works without these two programs.
 
+To install Pandoc, use `brew install pandoc` on macOS with Homebrew, `sudo apt install pandoc` on Debian or Ubuntu, or `choco install pandoc` on Windows with Chocolatey. Install wkhtmltopdf separately and check the [PDF font limitations](#limitations) before choosing a package.
+
 ```sh
 git clone https://github.com/owieth/multi-docs-demo.git
 cd multi-docs-demo
@@ -32,7 +34,9 @@ Open [localhost:3000](http://localhost:3000) or the address printed by Next.js. 
 ## Limitations
 
 - The preview, PDF renderer and word processor lay out text independently. Line breaks, page breaks and fonts can differ. DOCX names the font, so a reader without that font may see a substitute.
-- On macOS without Docker, wkhtmltopdf can use Helvetica instead of the chosen font. Code appears in a normal font and very long bold code can lose a character or two at the end of a line.
+- The Debian and Ubuntu packages of wkhtmltopdf draw PDF text as outlines, so you cannot select it.
+- PDF code needs FreeMono to appear monospaced, including on Linux. On Debian and Ubuntu, install it with `sudo apt install fonts-freefont-ttf`.
+- On macOS without Docker, wkhtmltopdf renders every font as Helvetica in PDFs. Code appears in a normal font and very long bold code can lose a character or two at the end of a line.
 - Very long code in table cells or many columns can make the text of the entire PDF smaller. DOCX gives columns equal widths.
 - Links within the same document stay plain text in DOCX. Web and email links can remain clickable.
 - Use Markdown instead of raw HTML. PDF strips raw markup. External image paths and URLs export as alternative text. Upload the image or embed its data.
