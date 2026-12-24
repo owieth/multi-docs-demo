@@ -745,8 +745,17 @@ function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
 function getLinkAddress(href: string): string | undefined {
   if (!/^(?:https?:\/\/|mailto:)/i.test(href)) return undefined;
   try {
-    const encoded = encodeURI(href.replaceAll('&amp;', '&'));
-    return new URL(encoded.replaceAll('%25', '%')).href;
+    // Keeps what is encoded already, such as %20, but not a single percent sign
+    const encoded = encodeURI(href.replaceAll('&amp;', '&')).replace(
+      /%25(?=[0-9a-f]{2})/gi,
+      '%'
+    );
+    const [address, ...fragment] = encoded.split('#');
+    const url = new URL(
+      fragment.length > 0 ? `${address}#${fragment.join('%23')}` : address
+    );
+    // The URL class accepts host names that the URI standard does not allow
+    return /[^\w.~!$&'()*+,;=-]/.test(url.hostname) ? undefined : url.href;
   } catch {
     return undefined;
   }

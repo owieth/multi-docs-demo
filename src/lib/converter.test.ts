@@ -313,6 +313,10 @@ describe('DOCX links', () => {
       `[x](<https://a.example/a b?q="1"&r='2'>)`,
       'https://a.example/a%20b?q=%221%22&r=%272%27',
     ],
+    ['[x](https://a.example/100%)', 'https://a.example/100%25'],
+    ['[x](https://a.example/?d=5%&x=1)', 'https://a.example/?d=5%25&x=1'],
+    ['[x](https://a.example/%20%2520%zz)', 'https://a.example/%20%2520%25zz'],
+    ['[x](https://a.example/#b#c)', 'https://a.example/#b%23c'],
     ['[x](https://a.example/100%25#b)', 'https://a.example/100%25#b'],
     ['[x](https://a.example/ü)', 'https://a.example/%C3%BC'],
     [
@@ -335,6 +339,10 @@ describe('DOCX links', () => {
     'file:///etc/hosts',
     'https://a b.example',
     'https://a.example:port/',
+    'https://{tenant}.example.com/x',
+    'https://%7Btenant%7D.example.com/x',
+    'https://a"b.example/',
+    'https://a`b.example/',
   ])('keeps the text of a link to %s only', async href => {
     const { document, links, targets } = await renderLinks(
       `a [**x**](<${href}>)`
@@ -344,6 +352,30 @@ describe('DOCX links', () => {
     expect(document.documentElement.outerHTML).not.toContain('445566');
     expect(links).toEqual([]);
     expect(targets.size).toBe(0);
+  });
+
+  it('writes only addresses that follow RFC 3986', async () => {
+    const characters = Array.from({ length: 0x180 - 0x20 }, (_, i) =>
+      String.fromCodePoint(i + 0x20)
+    ).filter(character => !'<>\\'.includes(character));
+    const longFragment = 'x'.repeat(300); // Stays in the relationships file
+    const markdown = [...characters, '%4', '%zz', '%7B', '😀']
+      .flatMap(c => [
+        `https://a${c}b.example/`,
+        `https://u${c}v@a.example/`,
+        `https://a.example/a${c}b?a${c}b#a${c}b`,
+        `https://a.example/#a${c}${longFragment}`,
+        `mailto:a${c}b@c.example?subject=a${c}b`,
+      ])
+      .map(href => `[x](<${href}>)`)
+      .join('\n\n');
+
+    const { targets } = await renderLinks(markdown);
+
+    const uri =
+      /^(?:https:\/\/(?:(?:[\w.~!$&'()*+,;=:-]|%[0-9A-F]{2})*@)?[\w.~!$&'()*+,;=-]+\/|mailto:)(?:[\w.~!$&'()*+,;=:@/-]|%[0-9A-F]{2})*(?:\?(?:[\w.~!$&'()*+,;=:@/?-]|%[0-9A-F]{2})*)?(?:#(?:[\w.~!$&'()*+,;=:@/?-]|%[0-9A-F]{2})*)?$/i;
+    expect(targets.size).toBeGreaterThan(1000);
+    expect([...targets.values()].filter(t => !uri.test(t!))).toEqual([]);
   });
 
   it('does not nest links', async () => {
