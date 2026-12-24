@@ -26,7 +26,11 @@ import { join } from 'path';
 import sharp from 'sharp';
 import { promisify } from 'util';
 import { PngBudget } from './converted-png';
-import { IMAGE_LIST_FILE, SELF_CONTAINED_FILTER } from './pandoc-filter';
+import {
+  IMAGE_LIST_FILE,
+  PANDOC_FORMAT,
+  SELF_CONTAINED_FILTER,
+} from './pandoc-filter';
 import { IMAGE_PLACEHOLDER, parseDocument } from './parse-document';
 
 const execFileAsync = promisify(execFile);
@@ -427,6 +431,7 @@ export async function convertToPdf(options: ConvertOptions): Promise<Buffer> {
 
     await run('pandoc', [
       inputPath,
+      `--from=${PANDOC_FORMAT}`,
       `--template=${templatePath}`,
       `--lua-filter=${filterPath}`,
       '-o',
