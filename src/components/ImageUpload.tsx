@@ -91,13 +91,13 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
   }
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-      <label className="mb-2 block text-sm font-medium text-zinc-700">
+    <div className="rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-sm">
+      <label className="mb-2 block text-sm font-medium text-zinc-100">
         Image Upload
       </label>
-      <p className="mb-3 text-xs text-zinc-500">
+      <p className="mb-3 text-xs text-zinc-400">
         Use{' '}
-        <code className="rounded bg-zinc-100 px-1">[IMAGE_PLACEHOLDER]</code> in
+        <code className="rounded bg-zinc-800 px-1">[IMAGE_PLACEHOLDER]</code> in
         markdown to place the image
       </p>
 
@@ -106,17 +106,17 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
           <img
             src={image.preview}
             alt="Preview"
-            className="h-32 w-full rounded-md border border-zinc-200 object-cover"
+            className="h-32 w-full rounded-md border border-zinc-700 object-cover"
           />
           <p className="flex justify-between gap-3 text-xs">
-            <span className="wrap-anywhere text-zinc-700">{image.name}</span>
-            <span className="shrink-0 text-zinc-500 tabular-nums">
+            <span className="wrap-anywhere text-zinc-100">{image.name}</span>
+            <span className="shrink-0 text-zinc-400 tabular-nums">
               {formatFileSize(image.size)}
             </span>
           </p>
           <button
             onClick={removeImage}
-            className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
+            className="w-full rounded-md border border-zinc-600 px-3 py-2 text-sm text-zinc-100 hover:bg-zinc-800"
           >
             Remove Image
           </button>
@@ -137,17 +137,17 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed p-6 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2 ${
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed p-6 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-300 peer-focus-visible:ring-offset-2 ${
               isDragging
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-zinc-300 hover:border-zinc-400'
+                ? 'border-cyan-300 bg-zinc-800'
+                : 'border-zinc-600 hover:border-zinc-400'
             }`}
           >
             <UploadIcon />
-            <span className="mt-2 text-center text-sm text-zinc-600">
+            <span className="mt-2 text-center text-sm text-zinc-200">
               Click to upload or drop an image here
             </span>
-            <span className="mt-1 text-center text-xs text-zinc-500">
+            <span className="mt-1 text-center text-xs text-zinc-400">
               PNG, JPEG or GIF, up to {MAX_SIZE_MB} MB
             </span>
           </label>
@@ -157,7 +157,7 @@ export function ImageUpload({ image, onImageChange }: ImageUploadProps) {
       {error && (
         <p
           role="alert"
-          className="mt-3 text-xs text-pretty wrap-anywhere text-red-700"
+          className="mt-3 text-xs text-pretty wrap-anywhere text-red-300"
         >
           {error}
         </p>
