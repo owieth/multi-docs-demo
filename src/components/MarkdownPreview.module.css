@@ -8,7 +8,7 @@
 
 .preview :is(h1, h2, h3, h4, h5, h6) {
   margin: 12pt 0 6pt;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--preview-secondary);
 }
 
@@ -108,7 +108,7 @@
 
 .preview th {
   background-color: #f4f4f5;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--preview-primary);
 }
 
@@ -118,5 +118,5 @@
 }
 
 .preview :is(strong, b) {
-  font-weight: 600;
+  font-weight: 700;
 }

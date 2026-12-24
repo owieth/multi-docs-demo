@@ -154,7 +154,9 @@ async function getGoogleFontCSS(fontFamily: string): Promise<string> {
 
 async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   const fontName = encodeURIComponent(fontFamily);
-  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
+  // The styles use only these weights. The PDF engine takes 500 for normal text
+  // if it is there, and fallback fonts such as Helvetica show 600 as normal text.
+  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;700&display=swap`;
   const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
 
   const response = await fetchOk(url, {
@@ -210,7 +212,7 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
     h2 {
       font-family: '${styles.fontFamily}', sans-serif;
       font-size: 20pt;
-      font-weight: 600;
+      font-weight: 700;
       color: ${styles.secondaryColor};
       margin-bottom: 6pt;
       margin-top: 12pt;
@@ -220,7 +222,7 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
     h3 {
       font-family: '${styles.fontFamily}', sans-serif;
       font-size: 14pt;
-      font-weight: 600;
+      font-weight: 700;
       color: ${styles.secondaryColor};
       margin-bottom: 6pt;
       margin-top: 12pt;
@@ -303,7 +305,7 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
 
     th {
       background-color: #f4f4f5;
-      font-weight: 600;
+      font-weight: 700;
       color: ${styles.primaryColor};
     }
 
@@ -313,7 +315,7 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
       margin: 24px 0;
     }
 
-    strong { font-weight: 600; }
+    strong { font-weight: 700; }
     em { font-style: italic; }
   </style>
 </head>`;

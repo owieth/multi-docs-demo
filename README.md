@@ -102,7 +102,7 @@ sequenceDiagram
 
 ### PDF Generation
 
-1. **Fetch Google Font CSS** - The selected font's CSS is fetched from Google Fonts API with font weights 400-700, and the font files are embedded as data URIs
+1. **Fetch Google Font CSS** - The selected font's CSS is fetched from Google Fonts API with font weights 400 and 700, and the font files are embedded as data URIs
 2. **Generate HTML Template** - A complete HTML document is generated with embedded CSS styles:
    - Font family applied to all text elements
    - Primary color for H1 headings
