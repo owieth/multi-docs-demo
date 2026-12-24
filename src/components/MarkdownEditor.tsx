@@ -117,19 +117,19 @@ export function MarkdownEditor({
   return (
     <div className="min-w-0 rounded-lg border border-zinc-200 bg-white shadow-sm">
       <div className="border-b border-zinc-200 p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <label
             htmlFor={textareaId}
             className="text-sm font-medium text-zinc-700"
           >
             Markdown Editor
           </label>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3 max-sm:grow">
             <button
               onClick={() => onExport('pdf')}
               aria-keyshortcuts="Control+Enter Meta+Enter"
               disabled={loading !== null}
-              className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors max-sm:grow hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading === 'pdf' ? <Spinner /> : <PDFIcon />}
               Export PDF
@@ -138,7 +138,7 @@ export function MarkdownEditor({
               onClick={() => onExport('docx')}
               aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
               disabled={loading !== null}
-              className="inline-flex items-center gap-2 rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition-colors max-sm:grow hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading === 'docx' ? <Spinner /> : <DocIcon />}
               Export DOCX
