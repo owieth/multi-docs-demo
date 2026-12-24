@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 describe('landing page', () => {
-  it('keeps each setup command on its own line', () => {
+  beforeEach(() => {
     document.documentElement.innerHTML = readFileSync(
       'docs/index.html',
       'utf8'
     );
-
+  });
+  it('links to the local setup and shared product image', () => {
+    expect(document.querySelector('#install')).toBeTruthy();
+    expect(document.querySelector('.hero a')?.getAttribute('href')).toBe(
+      '#install'
+    );
+    expect(document.querySelector('.product')?.getAttribute('src')).toMatch(
+      /main\/public\/showcase.png$/
+    );
+  });
+  it('keeps each setup command on its own line', () => {
     const commands = document.querySelector('pre.code-block > code');
     expect(commands?.textContent?.split('\n')).toEqual([
       'git clone https://github.com/owieth/multi-docs-demo.git',
