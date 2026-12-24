@@ -851,6 +851,12 @@ interface BlockContext {
 }
 
 const RULE_BORDER = { style: BorderStyle.SINGLE, size: 6, color: 'dddddd' }; // 0.75pt
+// Quick Look on macOS ignores the fill of paragraphs, so the pattern has the color too
+const CODE_SHADING = {
+  type: ShadingType.SOLID,
+  color: 'f4f4f5',
+  fill: 'f4f4f5',
+};
 const PAGE_MARGIN = 1440; // 1 inch = 1440 twips
 const CONTENT_WIDTH = 11906 - 2 * PAGE_MARGIN; // A4, the docx default
 const MIN_TABLE_WIDTH = 1440;
@@ -1040,7 +1046,7 @@ function renderBlocks(
             ],
             indent,
             spacing: { after: 0 },
-            shading: { type: ShadingType.SOLID, fill: 'f4f4f5' },
+            shading: CODE_SHADING,
           })
         );
       }

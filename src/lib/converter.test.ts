@@ -726,6 +726,27 @@ describe('convertToDocx', () => {
     expect(paragraphs.every(p => p.runs[0].font === 'Courier New')).toBe(true);
   });
 
+  it.each(['```\na\n\nb\n```', '- ```\n  a\n  ```', '> ```\n> a\n> ```'])(
+    'shows the code in %j on light gray without gaps',
+    async markdown => {
+      const zip = await JSZip.loadAsync(
+        await convertToDocx({ markdown, styles })
+      );
+      const xml = await zip.file('word/document.xml')!.async('string');
+      const lines = xml
+        .match(/<w:p>[^]*?<\/w:p>/g)!
+        .filter(paragraph => paragraph.includes('Courier New'));
+
+      expect(lines).toHaveLength(markdown.includes('b') ? 3 : 1);
+      for (const line of lines) {
+        const shading = line.match(/<w:shd [^>]*>/)![0];
+        expect(shading).toContain('w:color="f4f4f5"');
+        expect(shading).toContain('w:fill="f4f4f5"');
+        expect(line).toContain('<w:spacing w:after="0"/>');
+      }
+    }
+  );
+
   it('renders blockquotes in italics', async () => {
     expect(await renderDocx('> quoted')).toMatchObject([
       { text: 'quoted', runs: [{ italics: true, font: 'Lato' }] },
