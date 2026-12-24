@@ -81,16 +81,19 @@ local function fits_page(el)
   return total <= LINE_LENGTH
 end
 
+-- Every part takes memory, so parts have at least 10 characters. An accent, which
+-- starts with one of these two bytes, stays with its letter.
 local function add_line_breaks(el)
-  if utf8.len(el.text) <= 30 then return nil end
+  if utf8.len(el.text) <= 40 then return nil end
   local inlines, part, length = {}, '', 0
   for char in el.text:gmatch(utf8.charpattern) do
-    part, length = part .. char, length + 1
-    if char:match('[/?&=._-]') or length == 40 then
+    local can_break = length >= 40 or length >= 10 and part:match('[/?&=._-]$')
+    if can_break and not char:match('^[\\xCC\\xCD]') then
       table.insert(inlines, pandoc.Str(part))
       table.insert(inlines, pandoc.RawInline('html', '<wbr>'))
       part, length = '', 0
     end
+    part, length = part .. char, length + 1
   end
   table.insert(inlines, pandoc.Str(part))
   return inlines
