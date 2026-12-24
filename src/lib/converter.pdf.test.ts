@@ -215,17 +215,15 @@ describe('convertToPdf', () => {
     );
   });
 
-  it('loads no weight that the PDF engine confuses with normal text', async () => {
+  it('uses only weights that every font has', async () => {
     await convertToPdf({ markdown: 'text', styles });
 
     const [url] = vi.mocked(fetch).mock.calls[0];
-    expect(url).toContain(':wght@400;600;700&');
-  });
-
-  it('shows bold text in a weight that fallback fonts have', async () => {
-    await convertToPdf({ markdown: 'text', styles });
-
-    expect(runs[0].template).toContain('strong { font-weight: 700; }');
+    expect(url).toContain(':wght@400;700&');
+    const weights = runs[0].template.matchAll(/font-weight: (\w+);/g);
+    expect([...weights].map(([, weight]) => weight)).toEqual(
+      Array(5).fill('700') // Headings, table headers and bold text
+    );
   });
 
   it('stops waiting for fonts after 10 seconds', async () => {

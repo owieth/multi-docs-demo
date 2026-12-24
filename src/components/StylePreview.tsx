@@ -28,7 +28,7 @@ export function StylePreview({ styles }: StylePreviewProps) {
             fontFamily: `'${styles.fontFamily}', sans-serif`,
             color: styles.secondaryColor,
             fontSize: '14px',
-            fontWeight: 600,
+            fontWeight: 700,
           }}
         >
           Heading 2
