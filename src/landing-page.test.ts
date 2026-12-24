@@ -20,7 +20,11 @@ describe('landing page', () => {
   });
   it('keeps each setup command on its own line', () => {
     const commands = document.querySelector('pre.code-block > code');
-    expect(commands?.textContent?.split('\n')).toEqual([
+    const lines = commands!.textContent.split('\n');
+    expect(Array.from(commands!.children, line => line.textContent)).toEqual(
+      lines
+    );
+    expect(lines).toEqual([
       'git clone https://github.com/owieth/multi-docs-demo.git',
       'cd multi-docs-demo',
       'pnpm install',
