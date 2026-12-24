@@ -28,7 +28,7 @@ export function StyleControls({
           onChange={e =>
             onStylesChange({ ...styles, fontFamily: e.target.value })
           }
-          className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-300"
+          className="w-full rounded-md border border-zinc-500 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-300"
         >
           {fonts.map(font => (
             <option key={font} value={font}>
