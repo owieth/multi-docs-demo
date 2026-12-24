@@ -222,6 +222,12 @@ describe('convertToPdf', () => {
     expect(url).toContain(':wght@400;600;700&');
   });
 
+  it('shows bold text in a weight that fallback fonts have', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    expect(runs[0].template).toContain('strong { font-weight: 700; }');
+  });
+
   it('stops waiting for fonts after 10 seconds', async () => {
     const timeout = new AbortController();
     const abortTimeout = vi

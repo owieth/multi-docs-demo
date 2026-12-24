@@ -309,7 +309,8 @@ function generateStyledHtml(fontCSS: string, styles: StyleConfig): string {
       margin: 24px 0;
     }
 
-    strong { font-weight: 600; }
+    /* Fallback fonts such as Helvetica show 600 as normal text */
+    strong { font-weight: 700; }
     em { font-style: italic; }
   </style>
 </head>`;
