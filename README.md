@@ -344,6 +344,7 @@ For comparison, the Rust book has 1.2 million characters and 45,000 parts, and t
 - **Page Breaks**: No explicit page break control
 - **Headers/Footers**: Not implemented in this POC
 - **Linked Images**: Images referenced by URL export as their alt text in DOCX
+- **Links in DOCX**: Web (`http`, `https`) and mail links stay clickable; links to headings, files and other addresses export as plain text
 
 ## Docker Deployment
 
