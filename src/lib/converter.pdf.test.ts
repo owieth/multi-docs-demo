@@ -215,6 +215,13 @@ describe('convertToPdf', () => {
     );
   });
 
+  it('loads no weight that the PDF engine confuses with normal text', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [url] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toContain(':wght@400;600;700&');
+  });
+
   it('stops waiting for fonts after 10 seconds', async () => {
     const timeout = new AbortController();
     const abortTimeout = vi

@@ -149,7 +149,8 @@ async function getGoogleFontCSS(fontFamily: string): Promise<string> {
 
 async function fetchGoogleFontCSS(fontFamily: string): Promise<string> {
   const fontName = encodeURIComponent(fontFamily);
-  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;500;600;700&display=swap`;
+  // The PDF engine would use weight 500 for normal text if it was there
+  const url = `https://fonts.googleapis.com/css2?family=${fontName}:wght@400;600;700&display=swap`;
   const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
 
   const response = await fetchOk(url, {
