@@ -304,6 +304,30 @@ describe('convertToPdf', () => {
     }
   });
 
+  it('names an installed monospaced font for code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    expect(runs[0].template).toMatch(
+      /\bcode \{\s+font-family: [^;]*'FreeMono', monospace;/
+    );
+  });
+
+  it('wraps long inline code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [, code] = runs[0].template.match(/\n {4}code \{([^}]*)\}/)!;
+    expect(code).toContain('word-wrap: break-word;');
+  });
+
+  it('wraps long lines of code', async () => {
+    await convertToPdf({ markdown: 'text', styles });
+
+    const [, pre] = runs[0].template.match(/\bpre \{([^}]*)\}/)!;
+    expect(pre).toContain('white-space: pre-wrap;');
+    expect(pre).toContain('word-wrap: break-word;');
+    expect(pre).not.toContain('overflow');
+  });
+
   it('keeps style values literal in the pandoc template', async () => {
     await convertToPdf({
       markdown: 'text',
