@@ -4,6 +4,7 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  ExternalHyperlink,
   HeadingLevel,
   ImageRun,
   INumberingOptions,
@@ -739,16 +740,30 @@ function isImageOnly(tokens: Token[] | undefined, images: ImageMap): boolean {
   return images.has(token.type === 'image' ? token.href : token.raw);
 }
 
-// Parse inline tokens to text and image runs
+// Return the address of a web or mail link, or undefined for links that stay
+// plain text. One invalid address can make Word reject the whole file.
+function getLinkAddress(href: string): string | undefined {
+  if (!/^(?:https?:\/\/|mailto:)/i.test(href)) return undefined;
+  try {
+    const encoded = encodeURI(href.replaceAll('&amp;', '&'));
+    return new URL(encoded.replaceAll('%25', '%')).href;
+  } catch {
+    return undefined;
+  }
+}
+
+type InlineRun = TextRun | ImageRun | ExternalHyperlink;
+
+// Parse inline tokens to text and image runs and links
 export function parseInlineTokens(
   tokens: Token[] | undefined,
   styles: StyleConfig,
   images: ImageMap,
   baseOptions: InlineOptions = {}
-): (TextRun | ImageRun)[] {
+): InlineRun[] {
   if (!tokens) return [];
 
-  const runs: (TextRun | ImageRun)[] = [];
+  const runs: InlineRun[] = [];
 
   const pushText = (text: string) => {
     if (!text) return;
@@ -825,14 +840,25 @@ export function parseInlineTokens(
         })
       );
     } else if (token.type === 'link') {
-      runs.push(
-        ...parseInlineTokens(
-          (token as Tokens.Link).tokens,
-          styles,
-          images,
-          baseOptions
-        )
-      );
+      const { href, tokens: linkTokens } = token as Tokens.Link;
+      const link = getLinkAddress(href);
+      const children = parseInlineTokens(linkTokens, styles, images, {
+        ...baseOptions,
+        ...(link && { color: hexToDocxColor(styles.secondaryColor) }),
+      });
+      if (link && children.length > 0) {
+        runs.push(
+          new ExternalHyperlink({
+            link,
+            // An address inside link text is a link too, but links cannot nest
+            children: children.flatMap(run =>
+              run instanceof ExternalHyperlink ? run.options.children : run
+            ),
+          })
+        );
+      } else {
+        runs.push(...children);
+      }
     }
   }
 

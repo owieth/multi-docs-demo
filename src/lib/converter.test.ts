@@ -1,6 +1,8 @@
 import type { StyleConfig } from '@/types';
 import { randomBytes } from 'crypto';
 import { Document, ImageRun, Packer, Paragraph } from 'docx';
+// @ts-expect-error jsdom comes without types
+import { JSDOM } from 'jsdom';
 import JSZip from 'jszip';
 import { marked, Tokens } from 'marked';
 import sharp, { type Stats } from 'sharp';
@@ -229,6 +231,152 @@ describe('parseInlineTokens', () => {
     const runs = await renderInline('a ![logo](https://example.com/a.png)');
 
     expect(runs.map(run => run.text)).toEqual(['a ', 'logo']);
+  });
+});
+
+describe('DOCX links', () => {
+  async function renderLinks(markdown: string) {
+    const zip = await JSZip.loadAsync(
+      await convertToDocx({ markdown, styles })
+    );
+    const parse = async (path: string): Promise<XMLDocument> => {
+      const xml = await zip.file(path)!.async('string');
+      const { window } = new JSDOM(xml, { contentType: 'text/xml' }); // Throws for invalid XML
+      return window.document;
+    };
+    const document = await parse('word/document.xml');
+    const relationships = await parse('word/_rels/document.xml.rels');
+
+    const targets = new Map(
+      [...relationships.querySelectorAll('[TargetMode="External"]')].map(
+        element => [element.getAttribute('Id'), element.getAttribute('Target')]
+      )
+    );
+    const links = [...document.getElementsByTagName('w:hyperlink')].map(
+      element => {
+        const anchor = element.getAttribute('w:anchor');
+        const target = targets.get(element.getAttribute('r:id'));
+        return {
+          text: element.textContent,
+          address: anchor ? `${target}#${anchor}` : target,
+          runs: (element.outerHTML.match(/<w:r>[^]*?<\/w:r>/g) ?? []).map(
+            parseRun
+          ),
+        };
+      }
+    );
+    return { document, links, targets };
+  }
+
+  it.each([
+    ['a heading', '# [x](https://a.example/b)'],
+    ['a list', '- a\n  1. [x](https://a.example/b)'],
+    ['a table header', '| [x](https://a.example/b) |\n|---|\n| a |'],
+    ['a table cell', '| a |\n|---|\n| [x](https://a.example/b) |'],
+    ['a quote', '> [x](https://a.example/b)'],
+    ['bold text', '**a [x](https://a.example/b)**'],
+    ['a reference', '[x][ref]\n\n[ref]: https://a.example/b "Title"'],
+  ])('writes a link in %s in the secondary color', async (_name, markdown) => {
+    const { links } = await renderLinks(markdown);
+
+    expect(links).toMatchObject([
+      {
+        text: 'x',
+        address: 'https://a.example/b',
+        runs: [{ color: '445566' }],
+      },
+    ]);
+  });
+
+  it('keeps formatting inside links', async () => {
+    const { links } = await renderLinks(
+      '[a **b** *c* `d`](https://a.example/)'
+    );
+
+    expect(links).toHaveLength(1);
+    expect(links[0].runs).toMatchObject([
+      { text: 'a ', bold: false },
+      { text: 'b', bold: true },
+      { text: ' ' },
+      { text: 'c', italics: true },
+      { text: ' ' },
+      { text: 'd', font: 'Courier New', color: '445566' },
+    ]);
+  });
+
+  it.each([
+    ['https://a.example/?x=1&y=2', 'https://a.example/?x=1&y=2'],
+    ['www.a.example', 'http://www.a.example/'],
+    ['me@a.example', 'mailto:me@a.example'],
+    ['[x](HTTPS://a.example/?x=1&amp;y=2)', 'https://a.example/?x=1&y=2'],
+    [
+      `[x](<https://a.example/a b?q="1"&r='2'>)`,
+      'https://a.example/a%20b?q=%221%22&r=%272%27',
+    ],
+    ['[x](https://a.example/100%25#b)', 'https://a.example/100%25#b'],
+    ['[x](https://a.example/ü)', 'https://a.example/%C3%BC'],
+    [
+      '[x](<mailto:me@a.example?subject=a b>)',
+      'mailto:me@a.example?subject=a%20b',
+    ],
+  ])('writes the address of %s', async (markdown, address) => {
+    const { links } = await renderLinks(markdown);
+
+    expect(links.map(link => link.address)).toEqual([address]);
+  });
+
+  it.each([
+    '#section',
+    'notes.html',
+    '//a.example',
+    'javascript:alert(1)',
+    'JavaScript:alert(1)',
+    'data:text/html,a',
+    'file:///etc/hosts',
+    'https://a b.example',
+    'https://a.example:port/',
+  ])('keeps the text of a link to %s only', async href => {
+    const { document, links, targets } = await renderLinks(
+      `a [**x**](<${href}>)`
+    );
+
+    expect(document.documentElement.textContent).toBe('a x');
+    expect(document.documentElement.outerHTML).not.toContain('445566');
+    expect(links).toEqual([]);
+    expect(targets.size).toBe(0);
+  });
+
+  it('does not nest links', async () => {
+    const { document, links } = await renderLinks(
+      '[a <https://b.example> c](https://a.example/)'
+    );
+
+    expect(links).toMatchObject([
+      { text: 'a https://b.example c', address: 'https://a.example/' },
+    ]);
+    expect(document.getElementsByTagName('w:externalHyperlink')).toHaveLength(
+      0
+    );
+  });
+
+  it('links images', async () => {
+    const { document, links } = await renderLinks(
+      `[![x](data:image/png;base64,${PNG_BASE64})](https://a.example/)`
+    );
+
+    expect(links).toMatchObject([{ address: 'https://a.example/' }]);
+    expect(document.querySelector('hyperlink drawing')).not.toBeNull();
+  });
+
+  it('gives each of many links its own address', async () => {
+    const addresses = Array.from(
+      { length: 300 },
+      (_, i) => `https://a.example/${i}`
+    );
+
+    const { links } = await renderLinks(addresses.join(' '));
+
+    expect(links.map(link => link.address)).toEqual(addresses);
   });
 });
 
